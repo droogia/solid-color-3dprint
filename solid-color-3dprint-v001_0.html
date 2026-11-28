@@ -1,0 +1,1444 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Solid Color 3D Print v001.0</title>
+<style>
+  :root {
+    --bg: #000;
+    --panel: #0a0f0a;
+    --fg: #39ff14;
+    --fg-dim: #1f8f0c;
+    --fg-faint: #0f3d08;
+    --warn: #ffcc00;
+    --err: #ff4040;
+    --font: "Consolas", "Cascadia Mono", "DejaVu Sans Mono", monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); font-family: var(--font); font-size: 15px; }
+  body { display: grid; grid-template-rows: auto 1fr auto; height: 100vh; overflow: hidden; }
+  header { display: flex; align-items: baseline; gap: 16px; padding: 8px 14px; border-bottom: 1px solid var(--fg-dim); }
+  header h1 { font-size: 20px; margin: 0; letter-spacing: 1px; }
+  header .ver { color: var(--fg-dim); }
+  header .hint { margin-left: auto; color: var(--fg-dim); font-size: 14px; }
+  main { display: grid; grid-template-columns: 430px 1fr 1fr; gap: 10px; padding: 10px; min-height: 0; }
+  aside { overflow-y: auto; padding-right: 6px; min-height: 0; }
+  .pane { display: flex; flex-direction: column; border: 1px solid var(--fg-dim); min-height: 0; min-width: 0; }
+  .pane h2, fieldset legend { font-size: 15px; margin: 0; font-weight: bold; }
+  .pane h2 { padding: 6px 10px; border-bottom: 1px solid var(--fg-dim); }
+  .canvasWrap { position: relative; flex: 1; min-height: 0; background: #050805; }
+  .canvasWrap canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  #cropCanvas { cursor: grab; }
+  #cropCanvas.dragging { cursor: grabbing; }
+  #cropCanvas.picking { cursor: crosshair; }
+  #dropHint { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center;
+              color: var(--fg-dim); font-size: 18px; pointer-events: none; padding: 20px; line-height: 1.6; }
+  .canvasWrap.dragover { outline: 3px dashed var(--fg); outline-offset: -6px; }
+  .paneBar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 10px; border-top: 1px solid var(--fg-dim); min-height: 42px; }
+  .paneBar .sp { flex: 1; }
+  fieldset { border: 1px solid var(--fg-dim); margin: 0 0 10px 0; padding: 8px 10px 10px; }
+  fieldset legend { padding: 0 6px; }
+  .row { display: grid; grid-template-columns: 1fr 110px; align-items: center; gap: 8px; margin: 5px 0; }
+  .row label { color: var(--fg); }
+  .row .unit { color: var(--fg-dim); }
+  input, select, button { font-family: var(--font); font-size: 15px; background: #000; color: var(--fg); border: 1px solid var(--fg-dim); }
+  input[type=number] { width: 100%; padding: 3px 6px; }
+  select { width: 100%; padding: 3px 4px; }
+  button { padding: 5px 10px; cursor: pointer; }
+  button:hover { background: var(--fg-faint); }
+  button.primary { border-color: var(--fg); font-weight: bold; }
+  button.active { background: var(--fg); color: #000; }
+  button:disabled { opacity: 0.4; cursor: default; }
+  .layers { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+  .layer { display: grid; grid-template-columns: 44px 1fr auto; gap: 8px; align-items: center; border: 1px solid var(--fg-faint); padding: 6px; }
+  .layer input[type=color] { width: 44px; height: 44px; padding: 0; border: 1px solid var(--fg-dim); cursor: pointer; }
+  .layer .info { font-size: 14px; line-height: 1.45; }
+  .layer .info b { font-size: 15px; }
+  .layer .info .dim { color: var(--fg-dim); }
+  .layer .btns { display: grid; grid-template-columns: auto auto; gap: 4px; }
+  .layer .btns button { padding: 2px 8px; }
+  .layer .thick { display: flex; align-items: center; gap: 6px; margin-top: 4px; }
+  .layer .thick input { width: 80px; }
+  .summary { font-size: 14px; line-height: 1.6; white-space: pre-wrap; color: var(--fg); }
+  .note { color: var(--fg-dim); font-size: 13px; line-height: 1.5; margin-top: 6px; }
+  footer { border-top: 1px solid var(--fg-dim); padding: 7px 14px; min-height: 36px; font-size: 15px; }
+  footer.flash { animation: flash 0.6s ease-out; }
+  footer.warn { color: var(--warn); }
+  footer.err { color: var(--err); }
+  @keyframes flash { from { background: var(--fg); color: #000; } to { background: var(--bg); } }
+  label.chk { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+  ::-webkit-scrollbar { width: 10px; } ::-webkit-scrollbar-thumb { background: var(--fg-faint); }
+</style>
+</head>
+<body>
+<header>
+  <h1>SOLID COLOR 3D PRINT</h1><span class="ver">v001.0</span>
+  <span class="hint">image → stacked colour relief → 3MF for Bambu Studio</span>
+</header>
+
+<main>
+  <aside id="controls">
+    <fieldset>
+      <legend>Plate</legend>
+      <div class="row"><label for="plateW">Width <span class="unit">mm</span></label><input type="number" id="plateW" value="200" min="10" max="320" step="1"></div>
+      <div class="row"><label for="plateH">Height <span class="unit">mm</span></label><input type="number" id="plateH" value="150" min="10" max="320" step="1"></div>
+      <div class="row"><label for="cornerR">Corner radius <span class="unit">mm</span></label><input type="number" id="cornerR" value="3" min="0" max="50" step="0.5"></div>
+      <div class="row"><label for="borderW">Frame width <span class="unit">mm</span></label><input type="number" id="borderW" value="5" min="0" max="50" step="0.5"></div>
+      <div class="row"><label for="borderLevel">Frame raised to</label><select id="borderLevel"></select></div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Colours &amp; layers</legend>
+      <div class="row"><label for="nColors">Number of colours</label>
+        <select id="nColors"><option>2</option><option selected>3</option><option>4</option></select></div>
+      <div class="row"><label for="layerH">Layer height <span class="unit">mm</span></label>
+        <select id="layerH"><option>0.08</option><option>0.12</option><option>0.16</option><option selected>0.20</option><option>0.24</option><option>0.28</option></select></div>
+      <div style="display:flex; gap:8px; margin-top:6px;">
+        <button id="btnAutoPalette" title="Re-detect the colours from the image">Auto-detect colours</button>
+      </div>
+      <div class="layers" id="layers"></div>
+      <div class="note">Top of the list = top layer. Each layer also covers every area of the layers above it,
+        so filament changes = colours − 1. 🎯 = pick the colour by clicking the image.
+        Tip: dark colours on top hide what is underneath.</div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Clean-up &amp; detail</legend>
+      <div class="row"><label for="res">Resolution <span class="unit">px/mm</span></label><input type="number" id="res" value="8" min="3" max="16" step="1"></div>
+      <div class="row"><label for="despeckle">Despeckle passes</label><input type="number" id="despeckle" value="1" min="0" max="5" step="1"></div>
+      <div class="row"><label for="minFeature">Min feature width <span class="unit">mm</span></label><input type="number" id="minFeature" value="0.5" min="0" max="5" step="0.05"></div>
+      <div class="row"><label for="minGap">Min gap width <span class="unit">mm</span></label><input type="number" id="minGap" value="0.4" min="0" max="5" step="0.05"></div>
+      <div class="row"><label for="minArea">Min island / hole <span class="unit">mm²</span></label><input type="number" id="minArea" value="0.5" min="0" max="50" step="0.1"></div>
+      <div class="row"><label for="smooth">Edge smoothing <span class="unit">mm</span></label><input type="number" id="smooth" value="0.12" min="0" max="1" step="0.02"></div>
+      <div class="row"><label for="tol">Contour tolerance <span class="unit">mm</span></label><input type="number" id="tol" value="0.02" min="0.001" max="0.2" step="0.005"></div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Export</legend>
+      <div style="display:flex; gap:8px; flex-wrap:wrap;">
+        <button class="primary" id="btnExport3mf" disabled>Export 3MF</button>
+        <button id="btnExportStl" disabled>Export STLs (zip)</button>
+      </div>
+      <div class="summary" id="summary" style="margin-top:8px;"></div>
+      <div class="note">3MF: one object, one part per colour, part N → filament N.
+        In Bambu Studio map filament 1…N to the AMS slots holding those colours.</div>
+    </fieldset>
+  </aside>
+
+  <section class="pane">
+    <h2>1 · Image &amp; crop</h2>
+    <div class="canvasWrap" id="cropWrap">
+      <canvas id="cropCanvas"></canvas>
+      <div id="dropHint">Drop an image here<br>(or click Open…, or paste with Ctrl+V)<br><br>Wheel = zoom · drag = move</div>
+    </div>
+    <div class="paneBar">
+      <button id="btnOpen">Open…</button>
+      <input type="file" id="fileInput" accept="image/*" hidden>
+      <button id="btnFit" title="Whole image inside the frame">Fit</button>
+      <button id="btnFill" title="Frame completely covered by the image">Fill</button>
+      <button id="btnRotL" title="Rotate 90° left">⟲</button>
+      <button id="btnRotR" title="Rotate 90° right">⟳</button>
+      <span class="sp"></span>
+      <span id="zoomInfo"></span>
+    </div>
+  </section>
+
+  <section class="pane">
+    <h2>2 · Preview (as printed)</h2>
+    <div class="canvasWrap"><canvas id="previewCanvas"></canvas></div>
+    <div class="paneBar">
+      <label class="chk"><input type="checkbox" id="chkShade" checked> Relief shading</label>
+      <span class="sp"></span>
+      <span id="previewInfo"></span>
+    </div>
+  </section>
+</main>
+
+<footer id="status">Ready. Drop an image to start.</footer>
+
+<!-- ============================================================ -->
+<!-- CORE: pure functions, no DOM (also used by the test script)   -->
+<!-- ============================================================ -->
+<script id="core">
+"use strict";
+const Core = (() => {
+
+  // ---------- small utils ----------
+  function lcg(seed) { let s = seed >>> 0 || 1; return () => (s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296; }
+
+  // ---------- colour quantization (k-means++) ----------
+  // rgba: Uint8ClampedArray; returns array of [r,g,b] sorted by pixel count (desc)
+  function kmeans(rgba, k, maxSamples = 60000, iters = 25) {
+    const rnd = lcg(12345);
+    const n = rgba.length >> 2;
+    const idx = [];
+    for (let i = 0; i < n; i++) if (rgba[i * 4 + 3] >= 128) idx.push(i);
+    if (idx.length === 0) return Array.from({ length: k }, (_, i) => [i * 80, i * 80, i * 80]);
+    const m = Math.min(maxSamples, idx.length);
+    const S = new Float32Array(m * 3);
+    for (let s = 0; s < m; s++) {
+      const i = idx.length > maxSamples ? idx[(rnd() * idx.length) | 0] : idx[s];
+      S[s * 3] = rgba[i * 4]; S[s * 3 + 1] = rgba[i * 4 + 1]; S[s * 3 + 2] = rgba[i * 4 + 2];
+    }
+    // k-means++ init
+    const C = new Float32Array(k * 3);
+    let first = (rnd() * m) | 0;
+    C[0] = S[first * 3]; C[1] = S[first * 3 + 1]; C[2] = S[first * 3 + 2];
+    const D = new Float32Array(m).fill(Infinity);
+    for (let c = 1; c < k; c++) {
+      let sum = 0;
+      for (let s = 0; s < m; s++) {
+        const dr = S[s * 3] - C[(c - 1) * 3], dg = S[s * 3 + 1] - C[(c - 1) * 3 + 1], db = S[s * 3 + 2] - C[(c - 1) * 3 + 2];
+        const d = dr * dr + dg * dg + db * db;
+        if (d < D[s]) D[s] = d;
+        sum += D[s];
+      }
+      let r = rnd() * sum, pick = m - 1;
+      for (let s = 0; s < m; s++) { r -= D[s]; if (r <= 0) { pick = s; break; } }
+      C[c * 3] = S[pick * 3]; C[c * 3 + 1] = S[pick * 3 + 1]; C[c * 3 + 2] = S[pick * 3 + 2];
+    }
+    const A = new Uint8Array(m);
+    const cnt = new Float64Array(k), acc = new Float64Array(k * 3);
+    for (let it = 0; it < iters; it++) {
+      cnt.fill(0); acc.fill(0);
+      let changed = 0;
+      for (let s = 0; s < m; s++) {
+        let best = 0, bd = Infinity;
+        for (let c = 0; c < k; c++) {
+          const dr = S[s * 3] - C[c * 3], dg = S[s * 3 + 1] - C[c * 3 + 1], db = S[s * 3 + 2] - C[c * 3 + 2];
+          const d = dr * dr + dg * dg + db * db;
+          if (d < bd) { bd = d; best = c; }
+        }
+        if (A[s] !== best) changed++;
+        A[s] = best; cnt[best]++;
+        acc[best * 3] += S[s * 3]; acc[best * 3 + 1] += S[s * 3 + 1]; acc[best * 3 + 2] += S[s * 3 + 2];
+      }
+      for (let c = 0; c < k; c++) if (cnt[c] > 0) {
+        C[c * 3] = acc[c * 3] / cnt[c]; C[c * 3 + 1] = acc[c * 3 + 1] / cnt[c]; C[c * 3 + 2] = acc[c * 3 + 2] / cnt[c];
+      }
+      if (it > 2 && changed === 0) break;
+    }
+    const out = [];
+    for (let c = 0; c < k; c++) out.push({ rgb: [Math.round(C[c * 3]), Math.round(C[c * 3 + 1]), Math.round(C[c * 3 + 2])], n: cnt[c] });
+    out.sort((a, b) => b.n - a.n);
+    return out.map(o => o.rgb);
+  }
+
+  // nearest palette index per pixel; transparent -> 255
+  function assignLabels(rgba, palette) {
+    const n = rgba.length >> 2, L = new Uint8Array(n), k = palette.length;
+    const P = palette.flat();
+    for (let i = 0; i < n; i++) {
+      if (rgba[i * 4 + 3] < 128) { L[i] = 255; continue; }
+      const r = rgba[i * 4], g = rgba[i * 4 + 1], b = rgba[i * 4 + 2];
+      let best = 0, bd = Infinity;
+      for (let c = 0; c < k; c++) {
+        const dr = r - P[c * 3], dg = g - P[c * 3 + 1], db = b - P[c * 3 + 2];
+        const d = 2 * dr * dr + 4 * dg * dg + 3 * db * db;
+        if (d < bd) { bd = d; best = c; }
+      }
+      L[i] = best;
+    }
+    return L;
+  }
+
+  // ---------- raster helpers ----------
+  function roundedRectMask(w, h, rPx) {
+    const M = new Uint8Array(w * h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const cx = x + 0.5, cy = y + 0.5;
+      let inside = true;
+      if (rPx > 0) {
+        const qx = cx < rPx ? rPx - cx : (cx > w - rPx ? cx - (w - rPx) : 0);
+        const qy = cy < rPx ? rPx - cy : (cy > h - rPx ? cy - (h - rPx) : 0);
+        if (qx > 0 && qy > 0 && qx * qx + qy * qy > rPx * rPx) inside = false;
+      }
+      M[y * w + x] = inside ? 1 : 0;
+    }
+    return M;
+  }
+
+  // 3x3 majority filter on a small-integer map, restricted to `valid` pixels
+  function despeckle(R, w, h, passes, valid) {
+    let src = R;
+    for (let p = 0; p < passes; p++) {
+      const dst = new Uint8Array(src);
+      const cnt = new Int32Array(8);
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+        const i = y * w + x;
+        if (!valid[i]) continue;
+        cnt.fill(0);
+        for (let dy = -1; dy <= 1; dy++) {
+          const yy = y + dy; if (yy < 0 || yy >= h) continue;
+          for (let dx = -1; dx <= 1; dx++) {
+            const xx = x + dx; if (xx < 0 || xx >= w) continue;
+            const j = yy * w + xx; if (valid[j]) cnt[src[j]]++;
+          }
+        }
+        const own = src[i];
+        if (cnt[own] <= 2) {
+          let best = own, bc = -1;
+          for (let c = 0; c < 8; c++) if (cnt[c] > bc) { bc = cnt[c]; best = c; }
+          dst[i] = best;
+        }
+      }
+      src = dst;
+    }
+    return src;
+  }
+
+  // chamfer distance (px) from every pixel to the nearest pixel with S[i]=1
+  function distTo(S, w, h) {
+    const INF = 1e9, D = new Float32Array(w * h), a = 1, b = Math.SQRT2;
+    for (let i = 0; i < w * h; i++) D[i] = S[i] ? 0 : INF;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const i = y * w + x; let v = D[i]; if (v === 0) continue;
+      if (x > 0) v = Math.min(v, D[i - 1] + a);
+      if (y > 0) {
+        v = Math.min(v, D[i - w] + a);
+        if (x > 0) v = Math.min(v, D[i - w - 1] + b);
+        if (x < w - 1) v = Math.min(v, D[i - w + 1] + b);
+      }
+      D[i] = v;
+    }
+    for (let y = h - 1; y >= 0; y--) for (let x = w - 1; x >= 0; x--) {
+      const i = y * w + x; let v = D[i]; if (v === 0) continue;
+      if (x < w - 1) v = Math.min(v, D[i + 1] + a);
+      if (y < h - 1) {
+        v = Math.min(v, D[i + w] + a);
+        if (x < w - 1) v = Math.min(v, D[i + w + 1] + b);
+        if (x > 0) v = Math.min(v, D[i + w - 1] + b);
+      }
+      D[i] = v;
+    }
+    return D;
+  }
+  function invert(M) { const o = new Uint8Array(M.length); for (let i = 0; i < M.length; i++) o[i] = M[i] ? 0 : 1; return o; }
+  function erode(M, w, h, r) { const D = distTo(invert(M), w, h), o = new Uint8Array(M.length); for (let i = 0; i < M.length; i++) o[i] = M[i] && D[i] >= r + 0.5 ? 1 : 0; return o; }
+  function dilate(M, w, h, r) { const D = distTo(M, w, h), o = new Uint8Array(M.length); for (let i = 0; i < M.length; i++) o[i] = D[i] <= r + 0.5 ? 1 : 0; return o; }
+  function openMask(M, w, h, r) { return r < 0.5 ? M : dilate(erode(M, w, h, r), w, h, r); }
+  function closeMask(M, w, h, r) { return r < 0.5 ? M : erode(dilate(M, w, h, r), w, h, r); }
+
+  // remove 4-connected components of value `val` smaller than minPx (flip them)
+  function removeSmall(M, w, h, minPx, val) {
+    if (minPx <= 1) return M;
+    const seen = new Uint8Array(w * h), stack = new Int32Array(w * h), comp = [];
+    for (let s = 0; s < w * h; s++) {
+      if (seen[s] || M[s] !== val) continue;
+      let top = 0; stack[top++] = s; seen[s] = 1; comp.length = 0;
+      while (top) {
+        const i = stack[--top]; comp.push(i);
+        const x = i % w, y = (i / w) | 0;
+        if (x > 0 && !seen[i - 1] && M[i - 1] === val) { seen[i - 1] = 1; stack[top++] = i - 1; }
+        if (x < w - 1 && !seen[i + 1] && M[i + 1] === val) { seen[i + 1] = 1; stack[top++] = i + 1; }
+        if (y > 0 && !seen[i - w] && M[i - w] === val) { seen[i - w] = 1; stack[top++] = i - w; }
+        if (y < h - 1 && !seen[i + w] && M[i + w] === val) { seen[i + w] = 1; stack[top++] = i + w; }
+      }
+      if (comp.length < minPx) for (const i of comp) M[i] = val ? 0 : 1;
+    }
+    return M;
+  }
+
+  // separable gaussian blur, zero outside the grid
+  function blur(M, w, h, sigma) {
+    const F = new Float32Array(w * h);
+    for (let i = 0; i < w * h; i++) F[i] = M[i];
+    if (sigma < 0.25) return F;
+    const r = Math.ceil(sigma * 3), K = new Float32Array(2 * r + 1);
+    let sum = 0;
+    for (let i = -r; i <= r; i++) { K[i + r] = Math.exp(-(i * i) / (2 * sigma * sigma)); sum += K[i + r]; }
+    for (let i = 0; i < K.length; i++) K[i] /= sum;
+    const T = new Float32Array(w * h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      let v = 0;
+      for (let k = -r; k <= r; k++) { const xx = x + k; if (xx >= 0 && xx < w) v += F[y * w + xx] * K[k + r]; }
+      T[y * w + x] = v;
+    }
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      let v = 0;
+      for (let k = -r; k <= r; k++) { const yy = y + k; if (yy >= 0 && yy < h) v += T[yy * w + x] * K[k + r]; }
+      F[y * w + x] = v;
+    }
+    return F;
+  }
+
+  // ---------- stage B: rank map -> cleaned, nested layer masks ----------
+  // R: rank per pixel (0..n-1), base: plate mask. Returns masks[1..n-1] (masks[0] = base)
+  function buildMasks(R, base, w, h, n, p /* {despeckle, rFeat, rGap, minPx} */) {
+    const RR = p.despeckle > 0 ? despeckle(R, w, h, p.despeckle, base) : R;
+    const masks = [base];
+    for (let k = 1; k < n; k++) {
+      let M = new Uint8Array(w * h);
+      for (let i = 0; i < w * h; i++) M[i] = base[i] && RR[i] >= k ? 1 : 0;
+      M = openMask(M, w, h, p.rFeat);
+      M = closeMask(M, w, h, p.rGap);
+      removeSmall(M, w, h, p.minPx, 1);
+      removeSmall(M, w, h, p.minPx, 0);
+      masks.push(M);
+    }
+    // nesting: lower layers must contain the upper ones; everything inside the plate
+    for (let k = n - 2; k >= 1; k--) { const A = masks[k], B = masks[k + 1]; for (let i = 0; i < w * h; i++) if (B[i]) A[i] = 1; }
+    for (let k = 1; k < n; k++) { const A = masks[k]; for (let i = 0; i < w * h; i++) if (!base[i]) A[i] = 0; }
+    return masks;
+  }
+
+  // ---------- marching squares ----------
+  // F: field w*h (pixel centres), outside = 0. Returns loops [Float64Array x,y,...] in pixel units,
+  // y down; outers come out with positive shoelace area in these (y-down) coordinates.
+  const MS_TABLE = (() => {
+    // edges: 0=T 1=R 2=B 3=L ; case bits tl=8 tr=4 br=2 bl=1
+    const t = [];
+    t[1] = [[3, 2]]; t[2] = [[2, 1]]; t[3] = [[3, 1]]; t[4] = [[0, 1]];
+    t[6] = [[0, 2]]; t[7] = [[0, 3]]; t[8] = [[0, 3]]; t[9] = [[0, 2]];
+    t[11] = [[0, 1]]; t[12] = [[3, 1]]; t[13] = [[2, 1]]; t[14] = [[3, 2]];
+    return t;
+  })();
+  function marchingSquares(F, w, h, iso) {
+    const val = (i, j) => (i < 0 || j < 0 || i >= w || j >= h) ? 0 : F[j * w + i];
+    const W2 = w + 2;
+    const hE = new Int32Array(W2 * (h + 2)).fill(-1), vE = new Int32Array(W2 * (h + 2)).fill(-1);
+    const PX = [], PY = [], NX = [];
+    function hPt(i, j) { const k = (j + 1) * W2 + (i + 1); if (hE[k] < 0) { const a = val(i, j), b = val(i + 1, j); hE[k] = PX.length; PX.push(i + (iso - a) / (b - a)); PY.push(j); NX.push(-1); } return hE[k]; }
+    function vPt(i, j) { const k = (j + 1) * W2 + (i + 1); if (vE[k] < 0) { const a = val(i, j), b = val(i, j + 1); vE[k] = PX.length; PX.push(i); PY.push(j + (iso - a) / (b - a)); NX.push(-1); } return vE[k]; }
+    for (let j = -1; j < h; j++) for (let i = -1; i < w; i++) {
+      const tl = val(i, j), tr = val(i + 1, j), br = val(i + 1, j + 1), bl = val(i, j + 1);
+      const c = (tl > iso ? 8 : 0) | (tr > iso ? 4 : 0) | (br > iso ? 2 : 0) | (bl > iso ? 1 : 0);
+      if (c === 0 || c === 15) continue;
+      let segs;
+      if (c === 5 || c === 10) {
+        const centerIn = (tl + tr + br + bl) / 4 > iso;
+        // corners cut off are always the minority side around the centre
+        if (c === 5) segs = centerIn ? [[0, 3], [2, 1]] : [[0, 1], [3, 2]];
+        else segs = centerIn ? [[0, 1], [3, 2]] : [[0, 3], [2, 1]];
+      } else segs = MS_TABLE[c];
+      for (const [e1, e2] of segs) {
+        const pt = e => e === 0 ? hPt(i, j) : e === 1 ? vPt(i + 1, j) : e === 2 ? hPt(i, j + 1) : vPt(i, j);
+        let p = pt(e1), q = pt(e2);
+        // reference corner: shared corner for adjacent edges, tl for opposite edges
+        const pair = (1 << e1) | (1 << e2);
+        let cx, cy, cv;
+        if (pair === 0b1001) { cx = i; cy = j; cv = tl; }            // T,L
+        else if (pair === 0b0011) { cx = i + 1; cy = j; cv = tr; }   // T,R
+        else if (pair === 0b0110) { cx = i + 1; cy = j + 1; cv = br; } // R,B
+        else if (pair === 0b1100) { cx = i; cy = j + 1; cv = bl; }   // B,L
+        else { cx = i; cy = j; cv = tl; }                             // opposite edges
+        const cross = (PX[q] - PX[p]) * (cy - PY[p]) - (PY[q] - PY[p]) * (cx - PX[p]);
+        const want = cv > iso ? 1 : -1;
+        if (cross * want < 0) { const t = p; p = q; q = t; }
+        NX[p] = q;
+      }
+    }
+    const loops = [], seen = new Uint8Array(PX.length);
+    for (let s = 0; s < PX.length; s++) {
+      if (seen[s] || NX[s] < 0) continue;
+      const pts = [];
+      let p = s, guard = 0;
+      while (!seen[p] && p >= 0 && guard++ < 1e8) { seen[p] = 1; pts.push(PX[p], PY[p]); p = NX[p]; }
+      if (pts.length >= 6) loops.push(Float64Array.from(pts));
+    }
+    return loops;
+  }
+
+  // ---------- polyline simplification (closed loop, Douglas-Peucker) ----------
+  function simplifyLoop(L, tol) {
+    const n = L.length / 2;
+    if (n <= 4 || tol <= 0) return L;
+    // split at point 0 and the farthest point from it
+    let far = 0, fd = -1;
+    for (let i = 1; i < n; i++) { const dx = L[i * 2] - L[0], dy = L[i * 2 + 1] - L[1], d = dx * dx + dy * dy; if (d > fd) { fd = d; far = i; } }
+    const keep = new Uint8Array(n); keep[0] = 1; keep[far] = 1;
+    const tol2 = tol * tol;
+    const stack = [[0, far], [far, n]];
+    while (stack.length) {
+      const [a, b] = stack.pop();
+      const ax = L[a * 2], ay = L[a * 2 + 1], bi = b % n, bx = L[bi * 2], by = L[bi * 2 + 1];
+      const dx = bx - ax, dy = by - ay, len2 = dx * dx + dy * dy;
+      let md = -1, mi = -1;
+      for (let i = a + 1; i < b; i++) {
+        const px = L[i * 2] - ax, py = L[i * 2 + 1] - ay;
+        let d;
+        if (len2 === 0) d = px * px + py * py;
+        else { const c = px * dy - py * dx; d = c * c / len2; }
+        if (d > md) { md = d; mi = i; }
+      }
+      if (mi >= 0 && md > tol2) { keep[mi] = 1; stack.push([a, mi], [mi, b]); }
+    }
+    const out = [];
+    for (let i = 0; i < n; i++) if (keep[i]) out.push(L[i * 2], L[i * 2 + 1]);
+    return Float64Array.from(out);
+  }
+  // remove duplicate and exactly collinear points (earcut would drop them -> cracks)
+  function cleanLoop(L) {
+    let pts = [];
+    for (let i = 0; i < L.length; i += 2) pts.push([L[i], L[i + 1]]);
+    let changed = true;
+    while (changed && pts.length >= 3) {
+      changed = false;
+      const out = [];
+      for (let i = 0; i < pts.length; i++) {
+        const a = out.length ? out[out.length - 1] : pts[pts.length - 1], b = pts[i], c = pts[(i + 1) % pts.length];
+        const cr = (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]);
+        if ((a[0] === b[0] && a[1] === b[1]) || cr === 0) { changed = true; continue; }
+        out.push(b);
+      }
+      pts = out;
+    }
+    return Float64Array.from(pts.flat());
+  }
+  function loopArea(L) { let s = 0; const n = L.length / 2; for (let i = 0, j = n - 1; i < n; j = i++) s += (L[j * 2] - L[i * 2]) * (L[j * 2 + 1] + L[i * 2 + 1]); return s / 2; }
+  function loopBBox(L) { let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (let i = 0; i < L.length; i += 2) { const x = L[i], y = L[i + 1]; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; } return [x0, y0, x1, y1]; }
+  function pointInLoop(L, px, py) {
+    let inside = false; const n = L.length / 2;
+    for (let i = 0, j = n - 1; i < n; j = i++) {
+      const xi = L[i * 2], yi = L[i * 2 + 1], xj = L[j * 2], yj = L[j * 2 + 1];
+      if ((yi > py) !== (yj > py) && px < (xj - xi) * (py - yi) / (yj - yi) + xi) inside = !inside;
+    }
+    return inside;
+  }
+
+  // ---------- earcut (port of mapbox/earcut, ISC licence) ----------
+  function earcut(data, holeIndices) {
+    const dim = 2, hasHoles = holeIndices && holeIndices.length, outerLen = hasHoles ? holeIndices[0] * dim : data.length;
+    let outerNode = linkedList(data, 0, outerLen, dim, true);
+    const triangles = [];
+    if (!outerNode || outerNode.next === outerNode.prev) return triangles;
+    let minX, minY, invSize;
+    if (hasHoles) outerNode = eliminateHoles(data, holeIndices, outerNode, dim);
+    if (data.length > 80 * dim) {
+      minX = Infinity; minY = Infinity; let maxX = -Infinity, maxY = -Infinity;
+      for (let i = 0; i < outerLen; i += dim) { const x = data[i], y = data[i + 1]; if (x < minX) minX = x; if (y < minY) minY = y; if (x > maxX) maxX = x; if (y > maxY) maxY = y; }
+      invSize = Math.max(maxX - minX, maxY - minY); invSize = invSize !== 0 ? 32767 / invSize : 0;
+    }
+    earcutLinked(outerNode, triangles, dim, minX, minY, invSize, 0);
+    return triangles;
+  }
+  function linkedList(data, start, end, dim, clockwise) {
+    let last;
+    if (clockwise === (signedArea(data, start, end, dim) > 0)) { for (let i = start; i < end; i += dim) last = insertNode(i / dim | 0, data[i], data[i + 1], last); }
+    else { for (let i = end - dim; i >= start; i -= dim) last = insertNode(i / dim | 0, data[i], data[i + 1], last); }
+    if (last && equals(last, last.next)) { removeNode(last); last = last.next; }
+    return last;
+  }
+  function filterPoints(start, end) {
+    if (!start) return start;
+    if (!end) end = start;
+    let p = start, again;
+    do {
+      again = false;
+      if (!p.steiner && (equals(p, p.next) || area(p.prev, p, p.next) === 0)) {
+        removeNode(p); p = end = p.prev;
+        if (p === p.next) break;
+        again = true;
+      } else p = p.next;
+    } while (again || p !== end);
+    return end;
+  }
+  function earcutLinked(ear, triangles, dim, minX, minY, invSize, pass) {
+    if (!ear) return;
+    if (!pass && invSize) indexCurve(ear, minX, minY, invSize);
+    let stop = ear;
+    while (ear.prev !== ear.next) {
+      const prev = ear.prev, next = ear.next;
+      if (invSize ? isEarHashed(ear, minX, minY, invSize) : isEar(ear)) {
+        triangles.push(prev.i, ear.i, next.i);
+        removeNode(ear);
+        ear = next.next; stop = next.next;
+        continue;
+      }
+      ear = next;
+      if (ear === stop) {
+        if (!pass) earcutLinked(filterPoints(ear), triangles, dim, minX, minY, invSize, 1);
+        else if (pass === 1) { ear = cureLocalIntersections(filterPoints(ear), triangles); earcutLinked(ear, triangles, dim, minX, minY, invSize, 2); }
+        else if (pass === 2) splitEarcut(ear, triangles, dim, minX, minY, invSize);
+        break;
+      }
+    }
+  }
+  function isEar(ear) {
+    const a = ear.prev, b = ear, c = ear.next;
+    if (area(a, b, c) >= 0) return false;
+    const ax = a.x, bx = b.x, cx = c.x, ay = a.y, by = b.y, cy = c.y;
+    const x0 = Math.min(ax, bx, cx), y0 = Math.min(ay, by, cy), x1 = Math.max(ax, bx, cx), y1 = Math.max(ay, by, cy);
+    let p = c.next;
+    while (p !== a) {
+      if (p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1 && pointInTriangle(ax, ay, bx, by, cx, cy, p.x, p.y) && area(p.prev, p, p.next) >= 0) return false;
+      p = p.next;
+    }
+    return true;
+  }
+  function isEarHashed(ear, minX, minY, invSize) {
+    const a = ear.prev, b = ear, c = ear.next;
+    if (area(a, b, c) >= 0) return false;
+    const ax = a.x, bx = b.x, cx = c.x, ay = a.y, by = b.y, cy = c.y;
+    const x0 = Math.min(ax, bx, cx), y0 = Math.min(ay, by, cy), x1 = Math.max(ax, bx, cx), y1 = Math.max(ay, by, cy);
+    const minZ = zOrder(x0, y0, minX, minY, invSize), maxZ = zOrder(x1, y1, minX, minY, invSize);
+    let p = ear.prevZ, n = ear.nextZ;
+    while (p && p.z >= minZ && n && n.z <= maxZ) {
+      if (p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1 && p !== a && p !== c && pointInTriangle(ax, ay, bx, by, cx, cy, p.x, p.y) && area(p.prev, p, p.next) >= 0) return false;
+      p = p.prevZ;
+      if (n.x >= x0 && n.x <= x1 && n.y >= y0 && n.y <= y1 && n !== a && n !== c && pointInTriangle(ax, ay, bx, by, cx, cy, n.x, n.y) && area(n.prev, n, n.next) >= 0) return false;
+      n = n.nextZ;
+    }
+    while (p && p.z >= minZ) {
+      if (p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1 && p !== a && p !== c && pointInTriangle(ax, ay, bx, by, cx, cy, p.x, p.y) && area(p.prev, p, p.next) >= 0) return false;
+      p = p.prevZ;
+    }
+    while (n && n.z <= maxZ) {
+      if (n.x >= x0 && n.x <= x1 && n.y >= y0 && n.y <= y1 && n !== a && n !== c && pointInTriangle(ax, ay, bx, by, cx, cy, n.x, n.y) && area(n.prev, n, n.next) >= 0) return false;
+      n = n.nextZ;
+    }
+    return true;
+  }
+  function cureLocalIntersections(start, triangles) {
+    let p = start;
+    do {
+      const a = p.prev, b = p.next.next;
+      if (!equals(a, b) && intersects(a, p, p.next, b) && locallyInside(a, b) && locallyInside(b, a)) {
+        triangles.push(a.i, p.i, b.i);
+        removeNode(p); removeNode(p.next);
+        p = start = b;
+      }
+      p = p.next;
+    } while (p !== start);
+    return filterPoints(p);
+  }
+  function splitEarcut(start, triangles, dim, minX, minY, invSize) {
+    let a = start;
+    do {
+      let b = a.next.next;
+      while (b !== a.prev) {
+        if (a.i !== b.i && isValidDiagonal(a, b)) {
+          let c = splitPolygon(a, b);
+          a = filterPoints(a, a.next); c = filterPoints(c, c.next);
+          earcutLinked(a, triangles, dim, minX, minY, invSize, 0);
+          earcutLinked(c, triangles, dim, minX, minY, invSize, 0);
+          return;
+        }
+        b = b.next;
+      }
+      a = a.next;
+    } while (a !== start);
+  }
+  function eliminateHoles(data, holeIndices, outerNode, dim) {
+    const queue = [];
+    for (let i = 0, len = holeIndices.length; i < len; i++) {
+      const start = holeIndices[i] * dim, end = i < len - 1 ? holeIndices[i + 1] * dim : data.length;
+      const list = linkedList(data, start, end, dim, false);
+      if (!list) continue;
+      if (list === list.next) list.steiner = true;
+      queue.push(getLeftmost(list));
+    }
+    queue.sort((a, b) => a.x - b.x || a.y - b.y);
+    for (let i = 0; i < queue.length; i++) outerNode = eliminateHole(queue[i], outerNode);
+    return outerNode;
+  }
+  function eliminateHole(hole, outerNode) {
+    const bridge = findHoleBridge(hole, outerNode);
+    if (!bridge) return outerNode;
+    const bridgeReverse = splitPolygon(bridge, hole);
+    filterPoints(bridgeReverse, bridgeReverse.next);
+    return filterPoints(bridge, bridge.next);
+  }
+  function findHoleBridge(hole, outerNode) {
+    let p = outerNode; const hx = hole.x, hy = hole.y;
+    let qx = -Infinity, m;
+    do {
+      if (hy <= p.y && hy >= p.next.y && p.next.y !== p.y) {
+        const x = p.x + (hy - p.y) * (p.next.x - p.x) / (p.next.y - p.y);
+        if (x <= hx && x > qx) { qx = x; m = p.x < p.next.x ? p : p.next; if (x === hx) return m; }
+      }
+      p = p.next;
+    } while (p !== outerNode);
+    if (!m) return null;
+    const stop = m, mx = m.x, my = m.y;
+    let tanMin = Infinity;
+    p = m;
+    do {
+      if (hx >= p.x && p.x >= mx && hx !== p.x && pointInTriangle(hy < my ? hx : qx, hy, mx, my, hy < my ? qx : hx, hy, p.x, p.y)) {
+        const tan = Math.abs(hy - p.y) / (hx - p.x);
+        if (locallyInside(p, hole) && (tan < tanMin || (tan === tanMin && (p.x > m.x || (p.x === m.x && sectorContainsSector(m, p)))))) { m = p; tanMin = tan; }
+      }
+      p = p.next;
+    } while (p !== stop);
+    return m;
+  }
+  function sectorContainsSector(m, p) { return area(m.prev, m, p.prev) < 0 && area(p.next, m, m.next) < 0; }
+  function indexCurve(start, minX, minY, invSize) {
+    let p = start;
+    do { if (p.z === 0) p.z = zOrder(p.x, p.y, minX, minY, invSize); p.prevZ = p.prev; p.nextZ = p.next; p = p.next; } while (p !== start);
+    p.prevZ.nextZ = null; p.prevZ = null;
+    sortLinked(p);
+  }
+  function sortLinked(list) {
+    let numMerges, inSize = 1;
+    do {
+      let p = list, e, tail = null; list = null; numMerges = 0;
+      while (p) {
+        numMerges++;
+        let q = p, pSize = 0;
+        for (let i = 0; i < inSize; i++) { pSize++; q = q.nextZ; if (!q) break; }
+        let qSize = inSize;
+        while (pSize > 0 || (qSize > 0 && q)) {
+          if (pSize !== 0 && (qSize === 0 || !q || p.z <= q.z)) { e = p; p = p.nextZ; pSize--; }
+          else { e = q; q = q.nextZ; qSize--; }
+          if (tail) tail.nextZ = e; else list = e;
+          e.prevZ = tail; tail = e;
+        }
+        p = q;
+      }
+      tail.nextZ = null;
+      inSize *= 2;
+    } while (numMerges > 1);
+    return list;
+  }
+  function zOrder(x, y, minX, minY, invSize) {
+    x = (x - minX) * invSize | 0; y = (y - minY) * invSize | 0;
+    x = (x | (x << 8)) & 0x00FF00FF; x = (x | (x << 4)) & 0x0F0F0F0F; x = (x | (x << 2)) & 0x33333333; x = (x | (x << 1)) & 0x55555555;
+    y = (y | (y << 8)) & 0x00FF00FF; y = (y | (y << 4)) & 0x0F0F0F0F; y = (y | (y << 2)) & 0x33333333; y = (y | (y << 1)) & 0x55555555;
+    return x | (y << 1);
+  }
+  function getLeftmost(start) { let p = start, l = start; do { if (p.x < l.x || (p.x === l.x && p.y < l.y)) l = p; p = p.next; } while (p !== start); return l; }
+  function pointInTriangle(ax, ay, bx, by, cx, cy, px, py) {
+    return (cx - px) * (ay - py) >= (ax - px) * (cy - py) && (ax - px) * (by - py) >= (bx - px) * (ay - py) && (bx - px) * (cy - py) >= (cx - px) * (by - py);
+  }
+  function isValidDiagonal(a, b) {
+    return a.next.i !== b.i && a.prev.i !== b.i && !intersectsPolygon(a, b) &&
+      (locallyInside(a, b) && locallyInside(b, a) && middleInside(a, b) && (area(a.prev, a, b.prev) || area(a, b.prev, b)) ||
+       equals(a, b) && area(a.prev, a, a.next) > 0 && area(b.prev, b, b.next) > 0);
+  }
+  function area(p, q, r) { return (q.y - p.y) * (r.x - q.x) - (q.x - p.x) * (r.y - q.y); }
+  function equals(p1, p2) { return p1.x === p2.x && p1.y === p2.y; }
+  function intersects(p1, q1, p2, q2) {
+    const o1 = sign(area(p1, q1, p2)), o2 = sign(area(p1, q1, q2)), o3 = sign(area(p2, q2, p1)), o4 = sign(area(p2, q2, q1));
+    if (o1 !== o2 && o3 !== o4) return true;
+    if (o1 === 0 && onSegment(p1, p2, q1)) return true;
+    if (o2 === 0 && onSegment(p1, q2, q1)) return true;
+    if (o3 === 0 && onSegment(p2, p1, q2)) return true;
+    if (o4 === 0 && onSegment(p2, q1, q2)) return true;
+    return false;
+  }
+  function onSegment(p, q, r) { return q.x <= Math.max(p.x, r.x) && q.x >= Math.min(p.x, r.x) && q.y <= Math.max(p.y, r.y) && q.y >= Math.min(p.y, r.y); }
+  function sign(v) { return v > 0 ? 1 : v < 0 ? -1 : 0; }
+  function intersectsPolygon(a, b) {
+    let p = a;
+    do { if (p.i !== a.i && p.next.i !== a.i && p.i !== b.i && p.next.i !== b.i && intersects(p, p.next, a, b)) return true; p = p.next; } while (p !== a);
+    return false;
+  }
+  function locallyInside(a, b) {
+    return area(a.prev, a, a.next) < 0 ? area(a, b, a.next) >= 0 && area(a, a.prev, b) >= 0 : area(a, b, a.prev) < 0 || area(a, a.next, b) < 0;
+  }
+  function middleInside(a, b) {
+    let p = a, inside = false; const px = (a.x + b.x) / 2, py = (a.y + b.y) / 2;
+    do {
+      if (((p.y > py) !== (p.next.y > py)) && p.next.y !== p.y && (px < (p.next.x - p.x) * (py - p.y) / (p.next.y - p.y) + p.x)) inside = !inside;
+      p = p.next;
+    } while (p !== a);
+    return inside;
+  }
+  function splitPolygon(a, b) {
+    const a2 = createNode(a.i, a.x, a.y), b2 = createNode(b.i, b.x, b.y), an = a.next, bp = b.prev;
+    a.next = b; b.prev = a; a2.next = an; an.prev = a2; b2.next = a2; a2.prev = b2; bp.next = b2; b2.prev = bp;
+    return b2;
+  }
+  function insertNode(i, x, y, last) {
+    const p = createNode(i, x, y);
+    if (!last) { p.prev = p; p.next = p; } else { p.next = last.next; p.prev = last; last.next.prev = p; last.next = p; }
+    return p;
+  }
+  function removeNode(p) { p.next.prev = p.prev; p.prev.next = p.next; if (p.prevZ) p.prevZ.nextZ = p.nextZ; if (p.nextZ) p.nextZ.prevZ = p.prevZ; }
+  function createNode(i, x, y) { return { i, x, y, prev: null, next: null, z: 0, prevZ: null, nextZ: null, steiner: false }; }
+  function signedArea(data, start, end, dim) { let sum = 0; for (let i = start, j = end - dim; i < end; i += dim) { sum += (data[j] - data[i]) * (data[i + 1] + data[j + 1]); j = i; } return sum; }
+
+  // ---------- loops (mm, y up, outers CCW) -> grouped polygons ----------
+  function groupLoops(loops) {
+    const items = loops.map(L => ({ L, a: loopArea(L), bb: loopBBox(L) }));
+    const outers = items.filter(o => o.a > 0).sort((a, b) => a.a - b.a);
+    const holes = items.filter(o => o.a < 0);
+    for (const o of outers) o.holes = [];
+    for (const h of holes) {
+      const px = h.L[0], py = h.L[1];
+      for (const o of outers) {
+        if (px < o.bb[0] || px > o.bb[2] || py < o.bb[1] || py > o.bb[3]) continue;
+        if (o.a < -h.a) continue;
+        if (pointInLoop(o.L, px, py)) { o.holes.push(h.L); break; }
+      }
+    }
+    return outers.map(o => ({ outer: o.L, holes: o.holes }));
+  }
+
+  // extrude grouped polygons between z0 and z1 -> {pos:Float32Array, idx:Uint32Array}
+  function extrude(groups, z0, z1) {
+    const pos = [], idx = [];
+    for (const g of groups) {
+      const rings = [g.outer, ...g.holes];
+      const base = pos.length / 3;
+      const data = [], holeIdx = [];
+      let count = 0;
+      const ringStart = [];
+      for (let r = 0; r < rings.length; r++) {
+        if (r > 0) holeIdx.push(count);
+        ringStart.push(count);
+        const R = rings[r];
+        for (let i = 0; i < R.length; i += 2) { data.push(R[i], R[i + 1]); pos.push(R[i], R[i + 1], z0, R[i], R[i + 1], z1); count++; }
+      }
+      // rings are oriented outer CCW / holes CW (solid on the left) -> walls face outwards
+      const tri = wallsAndCaps(data, holeIdx, ringStart, rings, base);
+      for (let i = 0; i < tri.length; i++) idx.push(tri[i]);
+    }
+    return { pos: Float32Array.from(pos), idx: Uint32Array.from(idx) };
+  }
+  // vertex k of this group (0-based within the group): bottom = base + 2k, top = base + 2k + 1
+  function wallsAndCaps(data, holeIdx, ringStart, rings, base) {
+    const out = [];
+    const B = k => base + 2 * k, T = k => base + 2 * k + 1;
+    for (let r = 0; r < rings.length; r++) {
+      const n = rings[r].length / 2, s = ringStart[r];
+      for (let i = 0; i < n; i++) {
+        const a = s + i, b = s + (i + 1) % n;
+        out.push(B(a), B(b), T(b), B(a), T(b), T(a));
+      }
+    }
+    const tri = earcut(data, holeIdx);
+    for (let t = 0; t < tri.length; t += 3) {
+      let a = tri[t], b = tri[t + 1], c = tri[t + 2];
+      const cr = (data[b * 2] - data[a * 2]) * (data[c * 2 + 1] - data[a * 2 + 1]) - (data[b * 2 + 1] - data[a * 2 + 1]) * (data[c * 2] - data[a * 2]);
+      if (cr < 0) { const x = b; b = c; c = x; }
+      out.push(T(a), T(b), T(c));     // top, CCW seen from above
+      out.push(B(a), B(c), B(b));     // bottom, reversed
+    }
+    return out;
+  }
+
+  // rounded rectangle outline (mm, CCW, centred on origin)
+  function roundedRectLoop(W, H, r) {
+    r = Math.max(0, Math.min(r, W / 2 - 0.01, H / 2 - 0.01));
+    if (r < 0.05) return Float64Array.from([-W / 2, -H / 2, W / 2, -H / 2, W / 2, H / 2, -W / 2, H / 2]);
+    const seg = Math.max(4, Math.ceil(r * 2)), pts = [];
+    const corners = [[W / 2 - r, -H / 2 + r, -Math.PI / 2], [W / 2 - r, H / 2 - r, 0], [-W / 2 + r, H / 2 - r, Math.PI / 2], [-W / 2 + r, -H / 2 + r, Math.PI]];
+    for (const [cx, cy, a0] of corners) for (let i = 0; i <= seg; i++) { const a = a0 + (Math.PI / 2) * i / seg; pts.push(cx + r * Math.cos(a), cy + r * Math.sin(a)); }
+    return cleanLoop(Float64Array.from(pts));
+  }
+
+  // field -> grouped polygons in mm (centred, y up)
+  function fieldToGroups(F, w, h, W, H, tol) {
+    const sx = W / w, sy = H / h;
+    const raw = marchingSquares(F, w, h, 0.5 - 1e-6);
+    const loops = [];
+    const tolPx = tol / sx;
+    for (const L0 of raw) {
+      const L1 = simplifyLoop(L0, tolPx);
+      // flip y and reverse the order so outers come out CCW (solid on the left)
+      const M = new Float64Array(L1.length), m = L1.length / 2;
+      for (let i = 0; i < m; i++) {
+        const s = (m - 1 - i) * 2;
+        M[i * 2] = (L1[s] + 0.5) * sx - W / 2;
+        M[i * 2 + 1] = H / 2 - (L1[s + 1] + 0.5) * sy;
+      }
+      const L = cleanLoop(M);
+      if (L.length < 6 || Math.abs(loopArea(L)) < 0.005) continue;
+      loops.push(L);
+    }
+    return groupLoops(loops);
+  }
+
+  // ---------- writers ----------
+  function stlBinary(mesh) {
+    const nt = mesh.idx.length / 3, buf = new ArrayBuffer(84 + nt * 50), dv = new DataView(buf);
+    const hdr = "solid-color-3dprint";
+    for (let i = 0; i < hdr.length; i++) dv.setUint8(i, hdr.charCodeAt(i));
+    dv.setUint32(80, nt, true);
+    const P = mesh.pos, I = mesh.idx;
+    let o = 84;
+    for (let t = 0; t < nt; t++) {
+      const a = I[t * 3] * 3, b = I[t * 3 + 1] * 3, c = I[t * 3 + 2] * 3;
+      const ux = P[b] - P[a], uy = P[b + 1] - P[a + 1], uz = P[b + 2] - P[a + 2];
+      const vx = P[c] - P[a], vy = P[c + 1] - P[a + 1], vz = P[c + 2] - P[a + 2];
+      let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+      const l = Math.hypot(nx, ny, nz) || 1; nx /= l; ny /= l; nz /= l;
+      dv.setFloat32(o, nx, true); dv.setFloat32(o + 4, ny, true); dv.setFloat32(o + 8, nz, true); o += 12;
+      for (const v of [a, b, c]) { dv.setFloat32(o, P[v], true); dv.setFloat32(o + 4, P[v + 1], true); dv.setFloat32(o + 8, P[v + 2], true); o += 12; }
+      dv.setUint16(o, 0, true); o += 2;
+    }
+    return new Uint8Array(buf);
+  }
+
+  const fmt = v => { const r = Math.round(v * 10000) / 10000; return Object.is(r, -0) ? "0" : String(r); };
+  function uuid(n) { const h = (n >>> 0).toString(16).padStart(8, "0"); return `${h}-b1e5-4c0d-9e3a-${(0x5c0105000000 + n).toString(16).padStart(12, "0")}`; }
+  const xmlEsc = s => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+  // parts: [{name, mesh, extruder}] -> [{name, data:Uint8Array}] files of a Bambu-Studio style 3MF
+  function build3mfFiles(parts, objName, bedCenter) {
+    const enc = new TextEncoder();
+    const N = parts.length, asmId = N + 1;
+    const NS = `xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" xmlns:BambuStudio="http://schemas.bambulab.com/package/2021" xmlns:p="http://schemas.microsoft.com/3dmanufacturing/production/2015/06"`;
+    // object file with one mesh object per part
+    const chunks = [`<?xml version="1.0" encoding="UTF-8"?>\n<model unit="millimeter" xml:lang="en-US" ${NS} requiredextensions="p">\n <metadata name="BambuStudio:3mfVersion">1</metadata>\n <resources>\n`];
+    parts.forEach((pt, k) => {
+      const P = pt.mesh.pos, I = pt.mesh.idx;
+      chunks.push(`  <object id="${k + 1}" p:UUID="${uuid(0x100 + k)}" type="model">\n   <mesh>\n    <vertices>\n`);
+      let s = [];
+      for (let i = 0; i < P.length; i += 3) {
+        s.push(`     <vertex x="${fmt(P[i])}" y="${fmt(P[i + 1])}" z="${fmt(P[i + 2])}"/>\n`);
+        if (s.length > 20000) { chunks.push(s.join("")); s = []; }
+      }
+      chunks.push(s.join("")); s = [];
+      chunks.push(`    </vertices>\n    <triangles>\n`);
+      for (let i = 0; i < I.length; i += 3) {
+        s.push(`     <triangle v1="${I[i]}" v2="${I[i + 1]}" v3="${I[i + 2]}"/>\n`);
+        if (s.length > 20000) { chunks.push(s.join("")); s = []; }
+      }
+      chunks.push(s.join(""));
+      chunks.push(`    </triangles>\n   </mesh>\n  </object>\n`);
+    });
+    chunks.push(` </resources>\n <build/>\n</model>\n`);
+    const objectFile = enc.encode(chunks.join(""));
+
+    const comps = parts.map((pt, k) => `    <component p:path="/3D/Objects/object_1.model" objectid="${k + 1}" p:UUID="${uuid(0x200 + k)}" transform="1 0 0 0 1 0 0 0 1 0 0 0"/>`).join("\n");
+    const mainModel = `<?xml version="1.0" encoding="UTF-8"?>
+<model unit="millimeter" xml:lang="en-US" ${NS} requiredextensions="p">
+ <metadata name="Application">BambuStudio-02.00.00.00</metadata>
+ <metadata name="BambuStudio:3mfVersion">1</metadata>
+ <metadata name="Title">${xmlEsc(objName)}</metadata>
+ <metadata name="Designer">solid-color-3dprint</metadata>
+ <resources>
+  <object id="${asmId}" p:UUID="${uuid(0x300)}" type="model">
+   <components>
+${comps}
+   </components>
+  </object>
+ </resources>
+ <build p:UUID="${uuid(0x400)}">
+  <item objectid="${asmId}" p:UUID="${uuid(0x500)}" transform="1 0 0 0 1 0 0 0 1 ${fmt(bedCenter[0])} ${fmt(bedCenter[1])} 0" printable="1"/>
+ </build>
+</model>
+`;
+    const partCfg = parts.map((pt, k) => `    <part id="${k + 1}" subtype="normal_part">
+      <metadata key="name" value="${xmlEsc(pt.name)}"/>
+      <metadata key="matrix" value="1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1"/>
+      <metadata key="extruder" value="${pt.extruder}"/>
+    </part>`).join("\n");
+    const settings = `<?xml version="1.0" encoding="UTF-8"?>
+<config>
+  <object id="${asmId}">
+    <metadata key="name" value="${xmlEsc(objName)}"/>
+    <metadata key="extruder" value="1"/>
+${partCfg}
+  </object>
+  <plate>
+    <metadata key="plater_id" value="1"/>
+    <metadata key="plater_name" value=""/>
+    <metadata key="locked" value="false"/>
+    <model_instance>
+      <metadata key="object_id" value="${asmId}"/>
+      <metadata key="instance_id" value="0"/>
+      <metadata key="identify_id" value="${100 + asmId}"/>
+    </model_instance>
+  </plate>
+  <assemble>
+   <assemble_item object_id="${asmId}" instance_id="0" transform="1 0 0 0 1 0 0 0 1 ${fmt(bedCenter[0])} ${fmt(bedCenter[1])} 0" offset="0 0 0" />
+  </assemble>
+</config>
+`;
+    const contentTypes = `<?xml version="1.0" encoding="UTF-8"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+ <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+ <Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/>
+ <Default Extension="png" ContentType="image/png"/>
+ <Default Extension="config" ContentType="text/xml"/>
+</Types>
+`;
+    const rels = `<?xml version="1.0" encoding="UTF-8"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+ <Relationship Target="/3D/3dmodel.model" Id="rel-1" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/>
+</Relationships>
+`;
+    const modelRels = `<?xml version="1.0" encoding="UTF-8"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+ <Relationship Target="/3D/Objects/object_1.model" Id="rel-1" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/>
+</Relationships>
+`;
+    return [
+      { name: "[Content_Types].xml", data: enc.encode(contentTypes) },
+      { name: "_rels/.rels", data: enc.encode(rels) },
+      { name: "3D/3dmodel.model", data: enc.encode(mainModel) },
+      { name: "3D/_rels/3dmodel.model.rels", data: enc.encode(modelRels) },
+      { name: "3D/Objects/object_1.model", data: objectFile },
+      { name: "Metadata/model_settings.config", data: enc.encode(settings) },
+    ];
+  }
+
+  // ---------- zip ----------
+  const CRC_T = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+  function crc32(u8) { let c = 0xFFFFFFFF; for (let i = 0; i < u8.length; i++) c = CRC_T[(c ^ u8[i]) & 0xFF] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
+  async function deflateRaw(u8) {
+    const cs = new CompressionStream("deflate-raw");
+    const stream = new Blob([u8]).stream().pipeThrough(cs);
+    return new Uint8Array(await new Response(stream).arrayBuffer());
+  }
+  async function makeZip(files) {
+    const enc = new TextEncoder(), parts = [], central = [];
+    let offset = 0;
+    const canDeflate = typeof CompressionStream !== "undefined";
+    for (const f of files) {
+      const name = enc.encode(f.name), crc = crc32(f.data);
+      let data = f.data, method = 0;
+      if (canDeflate && f.data.length > 64) {
+        try { const d = await deflateRaw(f.data); if (d.length < f.data.length) { data = d; method = 8; } } catch (e) { /* store */ }
+      }
+      const lh = new DataView(new ArrayBuffer(30));
+      lh.setUint32(0, 0x04034b50, true); lh.setUint16(4, 20, true); lh.setUint16(6, 0x0800, true); lh.setUint16(8, method, true);
+      lh.setUint16(10, 0, true); lh.setUint16(12, 0x5B7C, true); lh.setUint32(14, crc, true);
+      lh.setUint32(18, data.length, true); lh.setUint32(22, f.data.length, true); lh.setUint16(26, name.length, true); lh.setUint16(28, 0, true);
+      parts.push(new Uint8Array(lh.buffer), name, data);
+      const ch = new DataView(new ArrayBuffer(46));
+      ch.setUint32(0, 0x02014b50, true); ch.setUint16(4, 20, true); ch.setUint16(6, 20, true); ch.setUint16(8, 0x0800, true); ch.setUint16(10, method, true);
+      ch.setUint16(12, 0, true); ch.setUint16(14, 0x5B7C, true); ch.setUint32(16, crc, true); ch.setUint32(20, data.length, true); ch.setUint32(24, f.data.length, true);
+      ch.setUint16(28, name.length, true); ch.setUint16(30, 0, true); ch.setUint16(32, 0, true); ch.setUint16(34, 0, true); ch.setUint16(36, 0, true);
+      ch.setUint32(38, 0, true); ch.setUint32(42, offset, true);
+      central.push(new Uint8Array(ch.buffer), name);
+      offset += 30 + name.length + data.length;
+    }
+    const cdSize = central.reduce((s, a) => s + a.length, 0);
+    const end = new DataView(new ArrayBuffer(22));
+    end.setUint32(0, 0x06054b50, true); end.setUint16(8, files.length, true); end.setUint16(10, files.length, true);
+    end.setUint32(12, cdSize, true); end.setUint32(16, offset, true);
+    return new Blob([...parts, ...central, new Uint8Array(end.buffer)], { type: "application/zip" });
+  }
+
+  return { kmeans, assignLabels, roundedRectMask, buildMasks, blur, marchingSquares, simplifyLoop, cleanLoop, loopArea,
+           earcut, groupLoops, extrude, roundedRectLoop, fieldToGroups, stlBinary, build3mfFiles, makeZip, crc32 };
+})();
+if (typeof module !== "undefined") module.exports = Core;
+</script>
+
+<!-- ============================================================ -->
+<!-- UI                                                             -->
+<!-- ============================================================ -->
+<script>
+"use strict";
+(() => {
+  const $ = id => document.getElementById(id);
+  const BED_CENTER = [170, 160];          // H2S plate 340 x 320 mm
+  const DENSITY = 1.24;                   // g/cm3 (PLA) for the grams estimate
+
+  const S = {
+    srcName: "image",
+    src: null,            // canvas holding the (rotated) source image
+    scale: 1, ox: 0, oy: 0,
+    frame: { x: 0, y: 0, w: 1, h: 1 },
+    palette: [],          // [[r,g,b], ...]
+    order: [],            // palette indices bottom -> top
+    thick: [1.6, 0.6, 0.6, 0.6],
+    picking: -1,          // palette index waiting for an eyedropper click
+    labels: null, innerW: 0, innerH: 0,
+    result: null,         // {masks, fields, w, h, ...}
+  };
+
+  // ---------- status ----------
+  function status(msg, kind = "") {
+    const el = $("status");
+    el.textContent = msg;
+    el.className = kind;
+    void el.offsetWidth;
+    el.classList.add("flash");
+  }
+
+  // ---------- params ----------
+  const num = id => { const v = parseFloat($(id).value); return isFinite(v) ? v : 0; };
+  function params() {
+    const W = Math.max(10, num("plateW")), H = Math.max(10, num("plateH"));
+    const res = Math.max(3, Math.min(16, num("res")));
+    const border = Math.max(0, Math.min(num("borderW"), Math.min(W, H) / 2 - 2));
+    return {
+      W, H, res, border,
+      cornerR: Math.max(0, num("cornerR")),
+      borderLevel: parseInt($("borderLevel").value || "0", 10),
+      n: parseInt($("nColors").value, 10),
+      layerH: parseFloat($("layerH").value),
+      despeckle: Math.round(num("despeckle")),
+      minFeature: num("minFeature"), minGap: num("minGap"), minArea: num("minArea"),
+      smooth: num("smooth"), tol: Math.max(0.001, num("tol")),
+    };
+  }
+  function snapThick(t, lh) { return Math.max(1, Math.round(t / lh)) * lh; }
+
+  // ---------- crop editor ----------
+  const cropCanvas = $("cropCanvas"), cctx = cropCanvas.getContext("2d");
+  function resizeCanvas(cv) {
+    const r = cv.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+    const w = Math.max(1, Math.round(r.width * dpr)), h = Math.max(1, Math.round(r.height * dpr));
+    if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; return true; }
+    return false;
+  }
+  function computeFrame() {
+    const p = params();
+    const iw = p.W - 2 * p.border, ih = p.H - 2 * p.border;
+    const cw = cropCanvas.width, ch = cropCanvas.height, m = 40 * (window.devicePixelRatio || 1);
+    const s = Math.min((cw - 2 * m) / iw, (ch - 2 * m) / ih);
+    const old = S.frame;
+    const f = { w: iw * s, h: ih * s }; f.x = (cw - f.w) / 2; f.y = (ch - f.h) / 2;
+    // keep the image anchored to the frame when the frame changes
+    if (S.src && old.w > 1) {
+      const k = f.w / old.w;
+      S.ox = f.x + (S.ox - old.x) * k; S.oy = f.y + (S.oy - old.y) * k; S.scale *= k;
+    }
+    S.frame = f;
+  }
+  function drawCrop() {
+    resizeCanvas(cropCanvas);
+    computeFrame();
+    const c = cctx, f = S.frame;
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.fillStyle = "#050805"; c.fillRect(0, 0, cropCanvas.width, cropCanvas.height);
+    if (S.src) {
+      c.imageSmoothingQuality = "high";
+      c.fillStyle = "#fff"; c.fillRect(S.ox, S.oy, S.src.width * S.scale, S.src.height * S.scale);
+      c.drawImage(S.src, S.ox, S.oy, S.src.width * S.scale, S.src.height * S.scale);
+      // dim outside of frame
+      c.fillStyle = "rgba(0,0,0,0.62)";
+      c.beginPath(); c.rect(0, 0, cropCanvas.width, cropCanvas.height); c.rect(f.x, f.y, f.w, f.h); c.fill("evenodd");
+    }
+    c.strokeStyle = "#39ff14"; c.lineWidth = 2 * (window.devicePixelRatio || 1);
+    c.strokeRect(f.x, f.y, f.w, f.h);
+    $("dropHint").style.display = S.src ? "none" : "flex";
+    $("zoomInfo").textContent = S.src ? `${S.src.width}×${S.src.height}px · ${(S.scale * 100 / ((window.devicePixelRatio || 1))).toFixed(0)}%` : "";
+  }
+  function fitImage(cover) {
+    if (!S.src) return;
+    const f = S.frame, sw = S.src.width, sh = S.src.height;
+    S.scale = cover ? Math.max(f.w / sw, f.h / sh) : Math.min(f.w / sw, f.h / sh);
+    S.ox = f.x + (f.w - sw * S.scale) / 2; S.oy = f.y + (f.h - sh * S.scale) / 2;
+    drawCrop(); scheduleProcess("crop");
+  }
+  function rotate(dir) {
+    if (!S.src) return;
+    const s = S.src, c = document.createElement("canvas");
+    c.width = s.height; c.height = s.width;
+    const x = c.getContext("2d");
+    x.translate(c.width / 2, c.height / 2); x.rotate(dir * Math.PI / 2); x.drawImage(s, -s.width / 2, -s.height / 2);
+    S.src = c; fitImage(true);
+  }
+
+  let drag = null;
+  const evPos = e => { const r = cropCanvas.getBoundingClientRect(), d = window.devicePixelRatio || 1; return [(e.clientX - r.left) * d, (e.clientY - r.top) * d]; };
+  cropCanvas.addEventListener("pointerdown", e => {
+    if (!S.src) return;
+    const [x, y] = evPos(e);
+    if (S.picking >= 0) { pickColor(x, y); return; }
+    drag = { x, y, ox: S.ox, oy: S.oy }; cropCanvas.setPointerCapture(e.pointerId); cropCanvas.classList.add("dragging");
+  });
+  cropCanvas.addEventListener("pointermove", e => {
+    if (!drag) return;
+    const [x, y] = evPos(e);
+    S.ox = drag.ox + (x - drag.x); S.oy = drag.oy + (y - drag.y); drawCrop();
+  });
+  const endDrag = () => { if (drag) { drag = null; cropCanvas.classList.remove("dragging"); scheduleProcess("crop"); } };
+  cropCanvas.addEventListener("pointerup", endDrag);
+  cropCanvas.addEventListener("pointercancel", endDrag);
+  cropCanvas.addEventListener("wheel", e => {
+    if (!S.src) return;
+    e.preventDefault();
+    const [x, y] = evPos(e), k = Math.pow(1.0015, -e.deltaY);
+    S.ox = x - (x - S.ox) * k; S.oy = y - (y - S.oy) * k; S.scale *= k;
+    drawCrop(); scheduleProcess("crop", 450);
+  }, { passive: false });
+
+  function pickColor(x, y) {
+    const ix = Math.floor((x - S.ox) / S.scale), iy = Math.floor((y - S.oy) / S.scale);
+    const idx = S.picking;
+    S.picking = -1; cropCanvas.classList.remove("picking");
+    if (ix < 0 || iy < 0 || ix >= S.src.width || iy >= S.src.height) { renderLayers(); status("Click was outside the image: colour not changed.", "warn"); return; }
+    // average a 5x5 neighbourhood to dodge JPEG noise
+    const d = S.src.getContext("2d").getImageData(Math.max(0, ix - 2), Math.max(0, iy - 2), 5, 5).data;
+    let r = 0, g = 0, b = 0, n = 0;
+    for (let i = 0; i < d.length; i += 4) { r += d[i]; g += d[i + 1]; b += d[i + 2]; n++; }
+    S.palette[idx] = [Math.round(r / n), Math.round(g / n), Math.round(b / n)];
+    renderLayers(); scheduleProcess("palette");
+    status(`Colour picked: ${hex(S.palette[idx])}`);
+  }
+
+  // ---------- loading ----------
+  function loadFile(file) {
+    if (!file || !file.type.startsWith("image/")) { status("That is not an image file.", "err"); return; }
+    const url = URL.createObjectURL(file), img = new Image();
+    img.onload = () => {
+      const c = document.createElement("canvas");
+      c.width = img.naturalWidth; c.height = img.naturalHeight;
+      c.getContext("2d", { willReadFrequently: true }).drawImage(img, 0, 0);
+      URL.revokeObjectURL(url);
+      S.src = c; S.srcName = (file.name || "image").replace(/\.[^.]+$/, "");
+      S.palette = []; S.order = [];
+      drawCrop(); fitImage(true);
+      status(`Loaded ${file.name || "pasted image"} (${c.width}×${c.height}).`);
+    };
+    img.onerror = () => status("Could not decode that image.", "err");
+    img.src = url;
+  }
+  const wrap = $("cropWrap");
+  ["dragenter", "dragover"].forEach(t => wrap.addEventListener(t, e => { e.preventDefault(); wrap.classList.add("dragover"); }));
+  ["dragleave", "drop"].forEach(t => wrap.addEventListener(t, e => { e.preventDefault(); wrap.classList.remove("dragover"); }));
+  wrap.addEventListener("drop", e => { const f = e.dataTransfer.files[0]; if (f) loadFile(f); });
+  document.addEventListener("dragover", e => e.preventDefault());
+  document.addEventListener("drop", e => { e.preventDefault(); const f = e.dataTransfer && e.dataTransfer.files[0]; if (f) loadFile(f); });
+  document.addEventListener("paste", e => {
+    for (const it of e.clipboardData.items) if (it.type.startsWith("image/")) { loadFile(it.getAsFile()); return; }
+  });
+  $("btnOpen").onclick = () => $("fileInput").click();
+  $("fileInput").onchange = e => { if (e.target.files[0]) loadFile(e.target.files[0]); e.target.value = ""; };
+  $("btnFit").onclick = () => fitImage(false);
+  $("btnFill").onclick = () => fitImage(true);
+  $("btnRotL").onclick = () => rotate(-1);
+  $("btnRotR").onclick = () => rotate(1);
+
+  // ---------- layers panel ----------
+  const hex = c => "#" + c.map(v => v.toString(16).padStart(2, "0")).join("");
+  const unhex = h => [1, 3, 5].map(i => parseInt(h.substr(i, 2), 16));
+  function renderBorderLevels() {
+    const sel = $("borderLevel"), p = params(), cur = Math.min(parseInt(sel.value || "0", 10), p.n - 1);
+    sel.innerHTML = "";
+    for (let k = 0; k < p.n; k++) {
+      const o = document.createElement("option");
+      o.value = k; o.textContent = k === 0 ? "base only (flat)" : `layer ${k + 1}`;
+      sel.appendChild(o);
+    }
+    sel.value = String(Math.max(0, cur));
+  }
+  function renderLayers(stats) {
+    const box = $("layers"), p = params();
+    box.innerHTML = "";
+    if (!S.order.length) { box.innerHTML = `<div class="note">Load an image to detect its colours.</div>`; return; }
+    let z = 0;
+    const zs = S.order.map((_, lvl) => { const t = snapThick(S.thick[lvl], p.layerH); const r = [z, z + t]; z += t; return r; });
+    for (let lvl = S.order.length - 1; lvl >= 0; lvl--) {
+      const pi = S.order[lvl], col = S.palette[pi];
+      const row = document.createElement("div"); row.className = "layer";
+      const ci = document.createElement("input"); ci.type = "color"; ci.value = hex(col);
+      ci.oninput = () => { S.palette[pi] = unhex(ci.value); scheduleProcess("palette", 300); };
+      const info = document.createElement("div"); info.className = "info";
+      const name = lvl === 0 ? "Layer 1 · base" : `Layer ${lvl + 1}${lvl === S.order.length - 1 ? " · top" : ""}`;
+      const st = stats && stats[lvl];
+      info.innerHTML = `<b>${name}</b> <span class="dim">→ filament ${lvl + 1}</span><br>` +
+        `<span class="dim">z ${zs[lvl][0].toFixed(2)}–${zs[lvl][1].toFixed(2)} mm</span>` +
+        (st ? `<br><span class="dim">visible ${st.pct.toFixed(1)}% · ≈${st.grams.toFixed(1)} g</span>` : "");
+      const th = document.createElement("div"); th.className = "thick";
+      const ti = document.createElement("input"); ti.type = "number"; ti.min = p.layerH; ti.step = p.layerH; ti.value = snapThick(S.thick[lvl], p.layerH).toFixed(2);
+      ti.title = "Thickness of this layer (snapped to the layer height)";
+      ti.onchange = () => { S.thick[lvl] = snapThick(Math.max(p.layerH, parseFloat(ti.value) || p.layerH), p.layerH); renderLayers(); scheduleProcess("thick", 100); };
+      th.append(ti, Object.assign(document.createElement("span"), { className: "dim", textContent: `mm (${Math.round(snapThick(S.thick[lvl], p.layerH) / p.layerH)} layers)` }));
+      info.appendChild(th);
+      const btns = document.createElement("div"); btns.className = "btns";
+      const up = Object.assign(document.createElement("button"), { textContent: "▲", title: "Move up (print later)" });
+      const dn = Object.assign(document.createElement("button"), { textContent: "▼", title: "Move down (print earlier)" });
+      const pk = Object.assign(document.createElement("button"), { textContent: "🎯", title: "Pick this colour from the image" });
+      up.disabled = lvl === S.order.length - 1; dn.disabled = lvl === 0;
+      up.onclick = () => swapLevels(lvl, lvl + 1);
+      dn.onclick = () => swapLevels(lvl, lvl - 1);
+      pk.onclick = () => { S.picking = pi; cropCanvas.classList.add("picking"); pk.classList.add("active"); status("Click on the image to pick this colour."); };
+      if (S.picking === pi) pk.classList.add("active");
+      btns.append(up, pk, dn);
+      row.append(ci, info, btns);
+      box.appendChild(row);
+    }
+  }
+  function swapLevels(a, b) {
+    [S.order[a], S.order[b]] = [S.order[b], S.order[a]];
+    renderLayers(); scheduleProcess("order", 50);
+  }
+
+  // ---------- processing pipeline ----------
+  let timer = null, dirtyA = true;
+  function scheduleProcess(reason, delay = 200) {
+    if (["crop", "palette", "plate", "res"].includes(reason)) dirtyA = true;
+    clearTimeout(timer);
+    timer = setTimeout(() => { try { processAll(reason); } catch (e) { console.error(e); status("Processing error: " + e.message, "err"); } }, delay);
+  }
+
+  function gridDims(p) {
+    const w = Math.round(p.W * p.res), h = Math.round(p.H * p.res);
+    const b = Math.round(p.border * p.res);
+    return { w, h, b, iw: w - 2 * b, ih: h - 2 * b };
+  }
+  function rasterizeInner(p) {
+    const g = gridDims(p);
+    const c = document.createElement("canvas"); c.width = g.iw; c.height = g.ih;
+    const x = c.getContext("2d", { willReadFrequently: true });
+    const f = S.frame, k = g.iw / f.w;
+    x.imageSmoothingEnabled = true; x.imageSmoothingQuality = "high";
+    const dx = (S.ox - f.x) * k, dy = (S.oy - f.y) * k, dw = S.src.width * S.scale * k, dh = S.src.height * S.scale * k;
+    // transparent pixels of the image count as white; frame areas not covered by the image -> base colour
+    x.fillStyle = "#fff"; x.fillRect(dx, dy, dw, dh);
+    x.drawImage(S.src, dx, dy, dw, dh);
+    return { rgba: x.getImageData(0, 0, g.iw, g.ih).data, g };
+  }
+
+  function processAll(reason) {
+    if (!S.src) return;
+    const p = params(), t0 = performance.now();
+    if (S.palette.length !== p.n || reason === "auto") {
+      const { rgba } = rasterizeInner(p);
+      S.palette = Core.kmeans(rgba, p.n);
+      S.order = S.palette.map((_, i) => i);   // most frequent colour = base
+      dirtyA = true;
+    }
+    let g;
+    if (dirtyA || !S.labels) {
+      const r = rasterizeInner(p); g = r.g;
+      S.labels = Core.assignLabels(r.rgba, S.palette);
+      S.innerW = g.iw; S.innerH = g.ih;
+      dirtyA = false;
+    }
+    g = gridDims(p);
+    if (S.innerW !== g.iw || S.innerH !== g.ih) { dirtyA = true; return processAll(reason); }
+    const { w, h, b } = g, n = p.n;
+    // rank map
+    const rankOf = new Uint8Array(256);
+    S.order.forEach((pi, lvl) => rankOf[pi] = lvl);
+    rankOf[255] = 0;
+    const R = new Uint8Array(w * h).fill(Math.min(p.borderLevel, n - 1));
+    for (let y = 0; y < g.ih; y++) for (let x = 0; x < g.iw; x++) R[(y + b) * w + (x + b)] = rankOf[S.labels[y * g.iw + x]];
+    const base = Core.roundedRectMask(w, h, p.cornerR * p.res);
+    const masks = Core.buildMasks(R, base, w, h, n, {
+      despeckle: p.despeckle,
+      rFeat: p.minFeature * p.res / 2, rGap: p.minGap * p.res / 2,
+      minPx: Math.round(p.minArea * p.res * p.res),
+    });
+    const sigma = p.smooth * p.res;
+    const fields = [null];
+    for (let k = 1; k < n; k++) fields.push(Core.blur(masks[k], w, h, sigma));
+    const thick = S.order.map((_, lvl) => snapThick(S.thick[lvl], p.layerH));
+    S.result = { p, w, h, masks, fields, thick };
+    // stats
+    const px2 = 1 / (p.res * p.res), stats = [];
+    let baseCount = 0; for (let i = 0; i < w * h; i++) baseCount += base[i];
+    for (let k = 0; k < n; k++) {
+      let c = 0; const M = k === 0 ? base : masks[k];
+      for (let i = 0; i < w * h; i++) if (M[i] && (k === n - 1 || !masks[k + 1][i])) c++;
+      let cov = 0; for (let i = 0; i < w * h; i++) cov += M[i];
+      stats.push({ pct: 100 * c / baseCount, grams: cov * px2 * thick[k] / 1000 * DENSITY });
+    }
+    renderLayers(stats);
+    drawPreview();
+    const total = thick.reduce((a, c) => a + c, 0);
+    $("summary").textContent =
+      `Size: ${p.W} × ${p.H} × ${total.toFixed(2)} mm\n` +
+      `Colours: ${n} · filament changes: ${n - 1}\n` +
+      `Filament ≈ ${stats.reduce((a, s) => a + s.grams, 0).toFixed(1)} g (PLA)`;
+    $("btnExport3mf").disabled = false; $("btnExportStl").disabled = false;
+    $("previewInfo").textContent = `${w}×${h} px · ${(performance.now() - t0).toFixed(0)} ms`;
+    if (reason !== "resize") status(`Preview updated (${(performance.now() - t0).toFixed(0)} ms).`);
+  }
+
+  // ---------- preview ----------
+  const prevCanvas = $("previewCanvas"), pctx = prevCanvas.getContext("2d");
+  let prevImg = null;
+  function drawPreview() {
+    const r = S.result; if (!r) return;
+    const { w, h, masks, fields, thick, p } = r, n = p.n;
+    const img = new ImageData(w, h), D = img.data;
+    const cols = S.order.map(pi => S.palette[pi]);
+    const H = new Float32Array(w * h);
+    for (let i = 0; i < w * h; i++) {
+      if (!masks[0][i]) { H[i] = -1; continue; }
+      let lvl = 0, z = thick[0];
+      for (let k = 1; k < n; k++) if (fields[k][i] > 0.5) { lvl = k; z += thick[k]; } else break;
+      H[i] = z; D[i * 4 + 3] = lvl; // temp store level in alpha
+    }
+    const shade = $("chkShade").checked, lx = -0.55, ly = -0.65, lz = 0.52, zs = p.res * 1.6;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const i = y * w + x;
+      if (H[i] < 0) { D[i * 4] = 5; D[i * 4 + 1] = 8; D[i * 4 + 2] = 5; D[i * 4 + 3] = 255; continue; }
+      const c = cols[D[i * 4 + 3]];
+      let f = 1;
+      if (shade) {
+        const hl = x > 0 && H[i - 1] >= 0 ? H[i - 1] : H[i], hr = x < w - 1 && H[i + 1] >= 0 ? H[i + 1] : H[i];
+        const hu = y > 0 && H[i - w] >= 0 ? H[i - w] : H[i], hd = y < h - 1 && H[i + w] >= 0 ? H[i + w] : H[i];
+        const nx = -(hr - hl) * zs / 2, ny = -(hd - hu) * zs / 2, nz = 1, l = Math.hypot(nx, ny, nz);
+        const dot = (nx * lx + ny * ly + nz * lz) / l;
+        f = 0.55 + 0.75 * Math.max(0, dot);
+      }
+      D[i * 4] = Math.min(255, c[0] * f + (f > 1.05 ? 30 * (f - 1) : 0));
+      D[i * 4 + 1] = Math.min(255, c[1] * f + (f > 1.05 ? 30 * (f - 1) : 0));
+      D[i * 4 + 2] = Math.min(255, c[2] * f + (f > 1.05 ? 30 * (f - 1) : 0));
+      D[i * 4 + 3] = 255;
+    }
+    const off = document.createElement("canvas"); off.width = w; off.height = h;
+    off.getContext("2d").putImageData(img, 0, 0);
+    prevImg = off;
+    paintPreview();
+  }
+  function paintPreview() {
+    resizeCanvas(prevCanvas);
+    const c = pctx; c.setTransform(1, 0, 0, 1, 0, 0);
+    c.fillStyle = "#050805"; c.fillRect(0, 0, prevCanvas.width, prevCanvas.height);
+    if (!prevImg) return;
+    const m = 20 * (window.devicePixelRatio || 1);
+    const s = Math.min((prevCanvas.width - 2 * m) / prevImg.width, (prevCanvas.height - 2 * m) / prevImg.height);
+    const dw = prevImg.width * s, dh = prevImg.height * s;
+    c.imageSmoothingQuality = "high";
+    c.drawImage(prevImg, (prevCanvas.width - dw) / 2, (prevCanvas.height - dh) / 2, dw, dh);
+  }
+  $("chkShade").onchange = drawPreview;
+
+  // ---------- export ----------
+  function buildMeshes() {
+    const r = S.result, p = r.p, n = p.n;
+    const parts = [];
+    let z = 0;
+    for (let k = 0; k < n; k++) {
+      const z0 = z, z1 = z + r.thick[k]; z = z1;
+      const groups = k === 0
+        ? [{ outer: Core.roundedRectLoop(p.W, p.H, p.cornerR), holes: [] }]
+        : Core.fieldToGroups(r.fields[k], r.w, r.h, p.W, p.H, p.tol);
+      const mesh = Core.extrude(groups, z0, z1);
+      const col = hex(S.palette[S.order[k]]);
+      parts.push({ name: `L${k + 1} ${col}`, mesh, extruder: k + 1, col });
+    }
+    return parts;
+  }
+  function download(blob, name) {
+    const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  }
+  async function doExport(kind) {
+    if (!S.result) return;
+    status("Building meshes…");
+    await new Promise(r => setTimeout(r, 30));
+    try {
+      const t0 = performance.now();
+      const parts = buildMeshes();
+      const tris = parts.reduce((a, pt) => a + pt.mesh.idx.length / 3, 0);
+      const base = `${S.srcName}_${S.result.p.W}x${S.result.p.H}`;
+      let blob, name;
+      if (kind === "3mf") {
+        blob = await Core.makeZip(Core.build3mfFiles(parts, base, BED_CENTER));
+        blob = new Blob([blob], { type: "model/3mf" });
+        name = base + ".3mf";
+      } else {
+        const files = parts.map(pt => ({ name: `${base}_${pt.name.replace(/[^A-Za-z0-9]+/g, "_")}.stl`, data: Core.stlBinary(pt.mesh) }));
+        blob = await Core.makeZip(files); name = base + "_stl.zip";
+      }
+      download(blob, name);
+      status(`Exported ${name} · ${parts.length} parts · ${tris.toLocaleString()} triangles · ${(blob.size / 1048576).toFixed(1)} MB · ${(performance.now() - t0).toFixed(0)} ms`);
+    } catch (e) { console.error(e); status("Export failed: " + e.message, "err"); }
+  }
+  $("btnExport3mf").onclick = () => doExport("3mf");
+  $("btnExportStl").onclick = () => doExport("stl");
+  window.__scp = { S, buildMeshes, processAll, Core };   // handy for debugging in the console
+
+  // ---------- control wiring ----------
+  $("btnAutoPalette").onclick = () => scheduleProcess("auto", 0);
+  $("nColors").onchange = () => { renderBorderLevels(); S.palette = []; scheduleProcess("palette", 0); };
+  $("layerH").onchange = () => { renderLayers(); scheduleProcess("thick", 50); };
+  for (const id of ["plateW", "plateH", "borderW"]) $(id).addEventListener("change", () => { drawCrop(); scheduleProcess("plate"); });
+  $("res").addEventListener("change", () => scheduleProcess("res"));
+  for (const id of ["cornerR", "borderLevel", "despeckle", "minFeature", "minGap", "minArea", "smooth", "tol"])
+    $(id).addEventListener("change", () => scheduleProcess("clean", 50));
+  window.addEventListener("resize", () => { drawCrop(); paintPreview(); });
+  renderBorderLevels();
+  renderLayers();
+  drawCrop();
+})();
+</script>
+</body>
+</html>
