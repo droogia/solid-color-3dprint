@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Solid Color 3D Print v001.0</title>
+<title>Solid Color 3D Print v001.1</title>
 <style>
   :root {
     --bg: #000;
@@ -72,7 +72,7 @@
 </head>
 <body>
 <header>
-  <h1>SOLID COLOR 3D PRINT</h1><span class="ver">v001.0</span>
+  <h1>SOLID COLOR 3D PRINT</h1><span class="ver">v001.1</span>
   <span class="hint">image → stacked colour relief → 3MF for Bambu Studio</span>
 </header>
 
@@ -120,8 +120,10 @@
         <button id="btnExportStl" disabled>Export STLs (zip)</button>
       </div>
       <div class="summary" id="summary" style="margin-top:8px;"></div>
-      <div class="note">3MF: one object, one part per colour, part N → filament N.
-        In Bambu Studio map filament 1…N to the AMS slots holding those colours.</div>
+      <div class="note">3MF: one object, one part per layer, each part already set to its filament number.
+        Bambu Studio adds any missing filaments; then set their colours, or first do
+        “Sync filaments from AMS” and pick the matching filament numbers here.<br>
+        STLs: drag all of them onto Bambu Studio <i>together</i> and answer <b>Yes</b> (one object, multiple parts).</div>
     </fieldset>
   </aside>
 
@@ -863,87 +865,85 @@ const Core = (() => {
   }
 
   const fmt = v => { const r = Math.round(v * 10000) / 10000; return Object.is(r, -0) ? "0" : String(r); };
-  function uuid(n) { const h = (n >>> 0).toString(16).padStart(8, "0"); return `${h}-b1e5-4c0d-9e3a-${(0x5c0105000000 + n).toString(16).padStart(12, "0")}`; }
   const xmlEsc = s => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
-  // parts: [{name, mesh, extruder}] -> [{name, data:Uint8Array}] files of a Bambu-Studio style 3MF
+  // parts: [{name, mesh, extruder}] -> [{name, data:Uint8Array}] files of a 3MF in the PrusaSlicer flavour.
+  //
+  // Why PrusaSlicer and not Bambu's own project layout: Bambu Studio reads a "BambuStudio-…" 3MF
+  // without Metadata/project_settings.config as an old project ("load geometry data only"). It keeps
+  // each part's filament number but does NOT add the missing filaments to the project, so every part
+  // ends up on filament 1. A PrusaSlicer 3MF goes through Studio's PrusaSlicer importer instead, which
+  // keeps the per-part "extruder" and adds filaments up to the highest number used
+  // (Plater.cpp: need_filament_add / add_missing_filaments). PrusaSlicer and OrcaSlicer read it too.
+  //
+  // Layout: one object whose mesh holds all parts back to back; Metadata/Slic3r_PE_model.config
+  // splits it into volumes by triangle range (firstid..lastid) and gives each volume its filament.
   function build3mfFiles(parts, objName, bedCenter) {
     const enc = new TextEncoder();
-    const N = parts.length, asmId = N + 1;
-    const NS = `xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" xmlns:BambuStudio="http://schemas.bambulab.com/package/2021" xmlns:p="http://schemas.microsoft.com/3dmanufacturing/production/2015/06"`;
-    // object file with one mesh object per part
-    const chunks = [`<?xml version="1.0" encoding="UTF-8"?>\n<model unit="millimeter" xml:lang="en-US" ${NS} requiredextensions="p">\n <metadata name="BambuStudio:3mfVersion">1</metadata>\n <resources>\n`];
-    parts.forEach((pt, k) => {
-      const P = pt.mesh.pos, I = pt.mesh.idx;
-      chunks.push(`  <object id="${k + 1}" p:UUID="${uuid(0x100 + k)}" type="model">\n   <mesh>\n    <vertices>\n`);
-      let s = [];
-      for (let i = 0; i < P.length; i += 3) {
-        s.push(`     <vertex x="${fmt(P[i])}" y="${fmt(P[i + 1])}" z="${fmt(P[i + 2])}"/>\n`);
-        if (s.length > 20000) { chunks.push(s.join("")); s = []; }
-      }
-      chunks.push(s.join("")); s = [];
-      chunks.push(`    </vertices>\n    <triangles>\n`);
-      for (let i = 0; i < I.length; i += 3) {
-        s.push(`     <triangle v1="${I[i]}" v2="${I[i + 1]}" v3="${I[i + 2]}"/>\n`);
-        if (s.length > 20000) { chunks.push(s.join("")); s = []; }
-      }
-      chunks.push(s.join(""));
-      chunks.push(`    </triangles>\n   </mesh>\n  </object>\n`);
-    });
-    chunks.push(` </resources>\n <build/>\n</model>\n`);
-    const objectFile = enc.encode(chunks.join(""));
-
-    const comps = parts.map((pt, k) => `    <component p:path="/3D/Objects/object_1.model" objectid="${k + 1}" p:UUID="${uuid(0x200 + k)}" transform="1 0 0 0 1 0 0 0 1 0 0 0"/>`).join("\n");
-    const mainModel = `<?xml version="1.0" encoding="UTF-8"?>
-<model unit="millimeter" xml:lang="en-US" ${NS} requiredextensions="p">
- <metadata name="Application">BambuStudio-02.00.00.00</metadata>
- <metadata name="BambuStudio:3mfVersion">1</metadata>
+    const chunks = [`<?xml version="1.0" encoding="UTF-8"?>
+<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" xmlns:slic3rpe="http://schemas.slic3r.org/3mf/2017/06">
+ <metadata name="slic3rpe:Version3mf">1</metadata>
  <metadata name="Title">${xmlEsc(objName)}</metadata>
  <metadata name="Designer">solid-color-3dprint</metadata>
+ <metadata name="Application">PrusaSlicer-2.8.1 (written by solid-color-3dprint)</metadata>
  <resources>
-  <object id="${asmId}" p:UUID="${uuid(0x300)}" type="model">
-   <components>
-${comps}
-   </components>
+  <object id="1" type="model">
+   <mesh>
+    <vertices>
+`];
+    let s = [];
+    const flush = () => { if (s.length) { chunks.push(s.join("")); s = []; } };
+    for (const pt of parts) {
+      const P = pt.mesh.pos;
+      for (let i = 0; i < P.length; i += 3) {
+        s.push(`     <vertex x="${fmt(P[i])}" y="${fmt(P[i + 1])}" z="${fmt(P[i + 2])}"/>\n`);
+        if (s.length > 20000) flush();
+      }
+    }
+    flush();
+    chunks.push(`    </vertices>\n    <triangles>\n`);
+    const ranges = [];
+    let vOfs = 0, tOfs = 0;
+    for (const pt of parts) {
+      const I = pt.mesh.idx, nt = I.length / 3;
+      for (let i = 0; i < I.length; i += 3) {
+        s.push(`     <triangle v1="${I[i] + vOfs}" v2="${I[i + 1] + vOfs}" v3="${I[i + 2] + vOfs}"/>\n`);
+        if (s.length > 20000) flush();
+      }
+      ranges.push([tOfs, tOfs + nt - 1]);
+      vOfs += pt.mesh.pos.length / 3; tOfs += nt;
+    }
+    flush();
+    chunks.push(`    </triangles>
+   </mesh>
   </object>
  </resources>
- <build p:UUID="${uuid(0x400)}">
-  <item objectid="${asmId}" p:UUID="${uuid(0x500)}" transform="1 0 0 0 1 0 0 0 1 ${fmt(bedCenter[0])} ${fmt(bedCenter[1])} 0" printable="1"/>
+ <build>
+  <item objectid="1" transform="1 0 0 0 1 0 0 0 1 ${fmt(bedCenter[0])} ${fmt(bedCenter[1])} 0" printable="1"/>
  </build>
 </model>
-`;
-    const partCfg = parts.map((pt, k) => `    <part id="${k + 1}" subtype="normal_part">
-      <metadata key="name" value="${xmlEsc(pt.name)}"/>
-      <metadata key="matrix" value="1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1"/>
-      <metadata key="extruder" value="${pt.extruder}"/>
-    </part>`).join("\n");
-    const settings = `<?xml version="1.0" encoding="UTF-8"?>
+`);
+    const modelFile = enc.encode(chunks.join(""));
+
+    const vols = parts.map((pt, k) => `  <volume firstid="${ranges[k][0]}" lastid="${ranges[k][1]}">
+   <metadata type="volume" key="name" value="${xmlEsc(pt.name)}"/>
+   <metadata type="volume" key="volume_type" value="ModelPart"/>
+   <metadata type="volume" key="matrix" value="1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1"/>
+   <metadata type="volume" key="extruder" value="${pt.extruder}"/>
+   <mesh edges_fixed="0" degenerate_facets="0" facets_removed="0" facets_reversed="0" backwards_edges="0"/>
+  </volume>`).join("\n");
+    const modelCfg = `<?xml version="1.0" encoding="UTF-8"?>
 <config>
-  <object id="${asmId}">
-    <metadata key="name" value="${xmlEsc(objName)}"/>
-    <metadata key="extruder" value="1"/>
-${partCfg}
-  </object>
-  <plate>
-    <metadata key="plater_id" value="1"/>
-    <metadata key="plater_name" value=""/>
-    <metadata key="locked" value="false"/>
-    <model_instance>
-      <metadata key="object_id" value="${asmId}"/>
-      <metadata key="instance_id" value="0"/>
-      <metadata key="identify_id" value="${100 + asmId}"/>
-    </model_instance>
-  </plate>
-  <assemble>
-   <assemble_item object_id="${asmId}" instance_id="0" transform="1 0 0 0 1 0 0 0 1 ${fmt(bedCenter[0])} ${fmt(bedCenter[1])} 0" offset="0 0 0" />
-  </assemble>
+ <object id="1" instances_count="1">
+  <metadata type="object" key="name" value="${xmlEsc(objName)}"/>
+${vols}
+ </object>
 </config>
 `;
     const contentTypes = `<?xml version="1.0" encoding="UTF-8"?>
 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
  <Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/>
- <Default Extension="png" ContentType="image/png"/>
  <Default Extension="config" ContentType="text/xml"/>
 </Types>
 `;
@@ -952,18 +952,12 @@ ${partCfg}
  <Relationship Target="/3D/3dmodel.model" Id="rel-1" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/>
 </Relationships>
 `;
-    const modelRels = `<?xml version="1.0" encoding="UTF-8"?>
-<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
- <Relationship Target="/3D/Objects/object_1.model" Id="rel-1" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/>
-</Relationships>
-`;
+    // NB: no 3D/_rels/3dmodel.model.rels — Studio only recognises a PrusaSlicer 3MF without it.
     return [
       { name: "[Content_Types].xml", data: enc.encode(contentTypes) },
       { name: "_rels/.rels", data: enc.encode(rels) },
-      { name: "3D/3dmodel.model", data: enc.encode(mainModel) },
-      { name: "3D/_rels/3dmodel.model.rels", data: enc.encode(modelRels) },
-      { name: "3D/Objects/object_1.model", data: objectFile },
-      { name: "Metadata/model_settings.config", data: enc.encode(settings) },
+      { name: "3D/3dmodel.model", data: modelFile },
+      { name: "Metadata/Slic3r_PE_model.config", data: enc.encode(modelCfg) },
     ];
   }
 
@@ -1029,6 +1023,7 @@ if (typeof module !== "undefined") module.exports = Core;
     palette: [],          // [[r,g,b], ...]
     order: [],            // palette indices bottom -> top
     thick: [1.6, 0.6, 0.6, 0.6],
+    fil: [1, 2, 3, 4],    // Bambu Studio filament number per layer (bottom -> top)
     picking: -1,          // palette index waiting for an eyedropper click
     labels: null, innerW: 0, innerH: 0,
     result: null,         // {masks, fields, w, h, ...}
@@ -1217,7 +1212,7 @@ if (typeof module !== "undefined") module.exports = Core;
       const info = document.createElement("div"); info.className = "info";
       const name = lvl === 0 ? "Layer 1 · base" : `Layer ${lvl + 1}${lvl === S.order.length - 1 ? " · top" : ""}`;
       const st = stats && stats[lvl];
-      info.innerHTML = `<b>${name}</b> <span class="dim">→ filament ${lvl + 1}</span><br>` +
+      info.innerHTML = `<b>${name}</b><br>` +
         `<span class="dim">z ${zs[lvl][0].toFixed(2)}–${zs[lvl][1].toFixed(2)} mm</span>` +
         (st ? `<br><span class="dim">visible ${st.pct.toFixed(1)}% · ≈${st.grams.toFixed(1)} g</span>` : "");
       const th = document.createElement("div"); th.className = "thick";
@@ -1226,6 +1221,14 @@ if (typeof module !== "undefined") module.exports = Core;
       ti.onchange = () => { S.thick[lvl] = snapThick(Math.max(p.layerH, parseFloat(ti.value) || p.layerH), p.layerH); renderLayers(); scheduleProcess("thick", 100); };
       th.append(ti, Object.assign(document.createElement("span"), { className: "dim", textContent: `mm (${Math.round(snapThick(S.thick[lvl], p.layerH) / p.layerH)} layers)` }));
       info.appendChild(th);
+      const fr = document.createElement("div"); fr.className = "thick";
+      const fs = document.createElement("select");
+      fs.title = "Filament number in Bambu Studio (= AMS slot order after 'Sync filaments from AMS')";
+      for (let f = 1; f <= 8; f++) fs.appendChild(Object.assign(document.createElement("option"), { value: f, textContent: `filament ${f}` }));
+      fs.value = String(S.fil[lvl]);
+      fs.onchange = () => { S.fil[lvl] = parseInt(fs.value, 10); };
+      fr.append(Object.assign(document.createElement("span"), { className: "dim", textContent: "print with" }), fs);
+      info.appendChild(fr);
       const btns = document.createElement("div"); btns.className = "btns";
       const up = Object.assign(document.createElement("button"), { textContent: "▲", title: "Move up (print later)" });
       const dn = Object.assign(document.createElement("button"), { textContent: "▼", title: "Move down (print earlier)" });
@@ -1242,6 +1245,7 @@ if (typeof module !== "undefined") module.exports = Core;
   }
   function swapLevels(a, b) {
     [S.order[a], S.order[b]] = [S.order[b], S.order[a]];
+    [S.fil[a], S.fil[b]] = [S.fil[b], S.fil[a]];     // the filament follows its colour
     renderLayers(); scheduleProcess("order", 50);
   }
 
@@ -1278,6 +1282,7 @@ if (typeof module !== "undefined") module.exports = Core;
       const { rgba } = rasterizeInner(p);
       S.palette = Core.kmeans(rgba, p.n);
       S.order = S.palette.map((_, i) => i);   // most frequent colour = base
+      S.fil = [1, 2, 3, 4];
       dirtyA = true;
     }
     let g;
@@ -1391,7 +1396,7 @@ if (typeof module !== "undefined") module.exports = Core;
         : Core.fieldToGroups(r.fields[k], r.w, r.h, p.W, p.H, p.tol);
       const mesh = Core.extrude(groups, z0, z1);
       const col = hex(S.palette[S.order[k]]);
-      parts.push({ name: `L${k + 1} ${col}`, mesh, extruder: k + 1, col });
+      parts.push({ name: `L${k + 1} F${S.fil[k]} ${col}`, mesh, extruder: S.fil[k], col });
     }
     return parts;
   }
