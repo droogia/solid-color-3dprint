@@ -1,6 +1,6 @@
 # Solid Color 3D Print
 
-Current version: **v001.1** — `solid-color-3dprint-v001_1.html`
+Current version: **v001.2** — `solid-color-3dprint-v001_2.html`
 
 **Use it online:** <https://droogia.github.io/solid-color-3dprint/> (`index.html` opens the
 current version), or download the HTML file and open it locally.
@@ -27,10 +27,13 @@ so very little filament is wasted on purging.
 
 1. Drop an image on the **Image & crop** pane (or click *Open…*, or paste with Ctrl+V).
    Transparent pixels count as white.
-2. Frame the image: mouse wheel = zoom, drag = move. *Fit* / *Fill* / ⟲ ⟳ are also there.
+2. Frame the image: mouse wheel = zoom, drag = move. *Fit* / *Fill* / ⟲ ⟳ / *Negative*
+   (inverts the image colours) are also there.
    The green rectangle is the printable picture area (plate minus frame).
 3. Pick the **number of colours**. They are detected automatically; fix any of them with the
-   colour box or with 🎯 (click the image to pick a colour from it).
+   colour box or with 🎯 (click the image to pick a colour from it). Each layer's **threshold**
+   slider refines the conversion: right gives that colour more pixels, left fewer
+   (double-click = 0).
 4. Order the layers with ▲ ▼ (top of the list = top layer), set each **thickness**
    (snapped to the layer height) and the **filament number** it prints with.
 5. Check the **Preview**. It shows what will actually be printed, after clean-up.
@@ -59,11 +62,12 @@ through, while black hides anything underneath even at 2–3 layers.
 
 | Setting | Meaning |
 |---|---|
-| Width / Height | plate size in mm (default 200 × 150) |
+| Width / Height | plate size in mm (default 200 × 150); *Swap* exchanges them, *Lock aspect ratio* keeps the ratio when one is changed |
 | Corner radius | rounded corners of the plate |
 | Frame width | border around the picture, in the base colour |
 | Frame raised to | make the border as tall as a chosen layer (a raised frame) |
-| Layer height | thicknesses are rounded to multiples of this |
+| Nozzle | 0.2 / 0.4 / 0.6 / 0.8 mm: sets the available layer heights and the min feature / gap widths |
+| Layer height | thicknesses are rounded to multiples of this; use the same layer height in Bambu Studio |
 | Resolution | internal raster in px/mm (8 is plenty for a 0.4 mm nozzle) |
 | Despeckle passes | 3×3 majority filter against JPEG noise and lone pixels |
 | Min feature width | thinner details are removed (unprintable with a 0.4 nozzle) |
@@ -89,6 +93,9 @@ through, while black hides anything underneath even at 2–3 layers.
 
 ## Version history
 
+* **v001.2** (2026-11-30): Swap button and aspect-ratio lock for the plate size; nozzle
+  diameter (0.2–0.8) with matching layer heights; threshold slider per layer; Negative button
+  for the source image; the layer list no longer shrinks for a moment when reordering.
 * **v001.1** (2026-11-29): 3MF export rewritten in the PrusaSlicer flavour, so Bambu Studio
   keeps one filament per part and adds the missing filaments (v001.0 loaded as a single colour).
   Filament number selectable per layer. STL names carry layer and filament number.
