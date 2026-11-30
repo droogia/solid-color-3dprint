@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Solid Color 3D Print v001.2</title>
+<title>Solid Color 3D Print v001.3</title>
 <style>
   :root {
     --bg: #000;
@@ -46,6 +46,7 @@
   .chk input { width: 18px; height: 18px; accent-color: var(--fg); }
   .layer input[type=range] { flex: 1; min-width: 90px; accent-color: var(--fg); }
   .layer .thr { min-width: 3.2em; text-align: right; }
+  .layer .thick button.step { padding: 0 6px; font-size: 13px; line-height: 1.4; }
   .layer .thick > span:first-child { white-space: nowrap; min-width: 6.2em; }
   .row .unit { color: var(--fg-dim); }
   input, select, button { font-family: var(--font); font-size: 15px; background: #000; color: var(--fg); border: 1px solid var(--fg-dim); }
@@ -79,7 +80,7 @@
 </head>
 <body>
 <header>
-  <h1>SOLID COLOR 3D PRINT</h1><span class="ver">v001.2</span>
+  <h1>SOLID COLOR 3D PRINT</h1><span class="ver">v001.3</span>
   <span class="hint">image → stacked colour relief → 3MF for Bambu Studio</span>
 </header>
 
@@ -1270,7 +1271,13 @@ if (typeof module !== "undefined") module.exports = Core;
       rg.oninput = () => { S.bias[pi] = parseInt(rg.value, 10); showV(); scheduleProcess("bias", 150); };
       rg.ondblclick = () => { rg.value = 0; rg.oninput(); };
       showV();
-      tr.append(Object.assign(document.createElement("span"), { className: "dim", textContent: "threshold" }), rg, rv);
+      const step = (txt, d, tip) => {
+        const bt = Object.assign(document.createElement("button"), { className: "step", textContent: txt, title: tip + " (Shift+click: 10)" });
+        bt.onclick = e => { rg.value = Math.max(-100, Math.min(100, (S.bias[pi] || 0) + d * (e.shiftKey ? 10 : 1))); rg.oninput(); };
+        return bt;
+      };
+      tr.append(Object.assign(document.createElement("span"), { className: "dim", textContent: "threshold" }),
+        step("▼", -1, "Threshold −1"), rg, step("▲", +1, "Threshold +1"), rv);
       info.appendChild(tr);
       const btns = document.createElement("div"); btns.className = "btns";
       const up = Object.assign(document.createElement("button"), { textContent: "▲", title: "Move up (print later)" });

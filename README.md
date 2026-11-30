@@ -1,6 +1,6 @@
 # Solid Color 3D Print
 
-Current version: **v001.2** — `solid-color-3dprint-v001_2.html`
+Current version: **v001.3** — `solid-color-3dprint-v001_3.html`
 
 **Use it online:** <https://droogia.github.io/solid-color-3dprint/> (`index.html` opens the
 current version), or download the HTML file and open it locally.
@@ -33,7 +33,7 @@ so very little filament is wasted on purging.
 3. Pick the **number of colours**. They are detected automatically; fix any of them with the
    colour box or with 🎯 (click the image to pick a colour from it). Each layer's **threshold**
    slider refines the conversion: right gives that colour more pixels, left fewer
-   (double-click = 0).
+   (▼ ▲ = ∓1, Shift+click = ∓10, double-click the slider = 0).
 4. Order the layers with ▲ ▼ (top of the list = top layer), set each **thickness**
    (snapped to the layer height) and the **filament number** it prints with.
 5. Check the **Preview**. It shows what will actually be printed, after clean-up.
@@ -93,6 +93,7 @@ through, while black hides anything underneath even at 2–3 layers.
 
 ## Version history
 
+* **v001.3** (2026-11-30): ▼ ▲ step buttons on the threshold slider.
 * **v001.2** (2026-11-30): Swap button and aspect-ratio lock for the plate size; nozzle
   diameter (0.2–0.8) with matching layer heights; threshold slider per layer; Negative button
   for the source image; the layer list no longer shrinks for a moment when reordering.
