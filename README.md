@@ -1,6 +1,6 @@
 # Solid Color 3D Print
 
-Current version: **v001.3** — `solid-color-3dprint-v001_3.html`
+Current version: **v001.4** — `solid-color-3dprint-v001_4.html`
 
 **Use it online:** <https://droogia.github.io/solid-color-3dprint/> (`index.html` opens the
 current version), or download the HTML file and open it locally.
@@ -92,6 +92,8 @@ through, while black hides anything underneath even at 2–3 layers.
 * The earcut triangulation is a port of [mapbox/earcut](https://github.com/mapbox/earcut) (ISC licence).
 
 ## Version history
+
+* **v001.4** (2026-11-30): wider settings column; no horizontal scroll bar, nothing hidden under the vertical one.
 
 * **v001.3** (2026-11-30): ▼ ▲ step buttons on the threshold slider.
 * **v001.2** (2026-11-30): Swap button and aspect-ratio lock for the plate size; nozzle

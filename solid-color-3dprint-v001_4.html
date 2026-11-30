@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Solid Color 3D Print v001.3</title>
+<title>Solid Color 3D Print v001.4</title>
 <style>
   :root {
     --bg: #000;
@@ -21,8 +21,8 @@
   header h1 { font-size: 20px; margin: 0; letter-spacing: 1px; }
   header .ver { color: var(--fg-dim); }
   header .hint { margin-left: auto; color: var(--fg-dim); font-size: 14px; }
-  main { display: grid; grid-template-columns: 430px 1fr 1fr; gap: 10px; padding: 10px; min-height: 0; }
-  aside { overflow-y: auto; padding-right: 6px; min-height: 0; }
+  main { display: grid; grid-template-columns: 490px 1fr 1fr; gap: 10px; padding: 10px; min-height: 0; }
+  aside { overflow-y: auto; overflow-x: hidden; scrollbar-gutter: stable; padding-right: 6px; min-height: 0; min-width: 0; }
   .pane { display: flex; flex-direction: column; border: 1px solid var(--fg-dim); min-height: 0; min-width: 0; }
   .pane h2, fieldset legend { font-size: 15px; margin: 0; font-weight: bold; }
   .pane h2 { padding: 6px 10px; border-bottom: 1px solid var(--fg-dim); }
@@ -44,7 +44,7 @@
   .sizeGrid #btnSwap { grid-column: 2; grid-row: 1 / span 2; align-self: stretch; padding: 2px 10px; }
   .chk { display: flex; align-items: center; gap: 8px; margin: 5px 0; cursor: pointer; }
   .chk input { width: 18px; height: 18px; accent-color: var(--fg); }
-  .layer input[type=range] { flex: 1; min-width: 90px; accent-color: var(--fg); }
+  .layer input[type=range] { flex: 1; min-width: 60px; width: 0; accent-color: var(--fg); }
   .layer .thr { min-width: 3.2em; text-align: right; }
   .layer .thick button.step { padding: 0 6px; font-size: 13px; line-height: 1.4; }
   .layer .thick > span:first-child { white-space: nowrap; min-width: 6.2em; }
@@ -60,7 +60,7 @@
   .layers { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
   .layer { display: grid; grid-template-columns: 44px 1fr auto; gap: 8px; align-items: center; border: 1px solid var(--fg-faint); padding: 6px; }
   .layer input[type=color] { width: 44px; height: 44px; padding: 0; border: 1px solid var(--fg-dim); cursor: pointer; }
-  .layer .info { font-size: 14px; line-height: 1.45; }
+  .layer .info { font-size: 14px; line-height: 1.45; min-width: 0; }
   .layer .info b { font-size: 15px; }
   .layer .info .dim { color: var(--fg-dim); }
   .layer .btns { display: grid; grid-template-columns: auto auto; gap: 4px; }
@@ -80,7 +80,7 @@
 </head>
 <body>
 <header>
-  <h1>SOLID COLOR 3D PRINT</h1><span class="ver">v001.3</span>
+  <h1>SOLID COLOR 3D PRINT</h1><span class="ver">v001.4</span>
   <span class="hint">image → stacked colour relief → 3MF for Bambu Studio</span>
 </header>
 
