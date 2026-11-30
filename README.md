@@ -1,6 +1,6 @@
 # Solid Color 3D Print
 
-Current version: **v001.4** — `solid-color-3dprint-v001_4.html`
+Current version: **v001.5** — `solid-color-3dprint-v001_5.html`
 
 **Use it online:** <https://droogia.github.io/solid-color-3dprint/> (`index.html` opens the
 current version), or download the HTML file and open it locally.
@@ -30,14 +30,21 @@ so very little filament is wasted on purging.
 2. Frame the image: mouse wheel = zoom, drag = move. *Fit* / *Fill* / ⟲ ⟳ / *Negative*
    (inverts the image colours) are also there.
    The green rectangle is the printable picture area (plate minus frame).
-3. Pick the **number of colours**. They are detected automatically; fix any of them with the
-   colour box or with 🎯 (click the image to pick a colour from it). Each layer's **threshold**
+3. Pick the **number of colours**. They are detected automatically; fix any of them with 🎯
+   (click the image to pick a colour from it) or *Edit the image colour…* in the colour square's menu. Each layer's **threshold**
    slider refines the conversion: right gives that colour more pixels, left fewer
    (▼ ▲ = ∓1, Shift+click = ∓10, double-click the slider = 0).
-4. Order the layers with ▲ ▼ (top of the list = top layer), set each **thickness**
+4. Order the layers with ▲ ▼, or drag a colour square onto another layer (top of the list = top layer;
+   a click on the square opens the filament menu), set each **thickness**
    (snapped to the layer height) and the **filament number** it prints with.
-5. Check the **Preview**. It shows what will actually be printed, after clean-up.
-6. **Export 3MF**, or *Export STLs (zip)* as a fallback.
+5. Choose the **filament** of each layer: click its colour square and pick one of *My filaments*,
+   or press **Match my filaments** to give every layer the closest one. The filament colour is
+   used for the preview and the file names; the image colour (bottom strip of the square) still
+   decides which pixels go to the layer, so picking a filament never changes the shapes.
+   *My filaments* is your own list of spools (colour, name, optional Studio filament number,
+   which then also sets “print with”); it's saved in the browser.
+6. Check the **Preview**. It shows what will actually be printed, after clean-up.
+7. **Export 3MF**, or *Export STLs (zip)* as a fallback.
 
 ### Bambu Studio
 
@@ -62,7 +69,7 @@ through, while black hides anything underneath even at 2–3 layers.
 
 | Setting | Meaning |
 |---|---|
-| Width / Height | plate size in mm (default 200 × 150); *Swap* exchanges them, *Lock aspect ratio* keeps the ratio when one is changed |
+| Width / Height | plate size in mm (default 200 × 150, max 340 × 320 or 320 × 340: a plate taller than 320 is turned 90° on the H2S bed); *Swap* exchanges them, *Lock aspect ratio* keeps the ratio when one is changed |
 | Corner radius | rounded corners of the plate |
 | Frame width | border around the picture, in the base colour |
 | Frame raised to | make the border as tall as a chosen layer (a raised frame) |
@@ -92,6 +99,8 @@ through, while black hides anything underneath even at 2–3 layers.
 * The earcut triangulation is a port of [mapbox/earcut](https://github.com/mapbox/earcut) (ISC licence).
 
 ## Version history
+
+* **v001.5** (2026-11-30): plate up to 340 × 320 / 320 × 340 (turned 90° on the bed when taller than 320); colour squares can be dragged to reorder the layers; *My filaments* palette with a filament menu per layer and *Match my filaments*.
 
 * **v001.4** (2026-11-30): wider settings column; no horizontal scroll bar, nothing hidden under the vertical one.
 

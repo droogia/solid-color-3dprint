@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Solid Color 3D Print v001.4</title>
+<title>Solid Color 3D Print v001.5</title>
 <style>
   :root {
     --bg: #000;
@@ -59,6 +59,24 @@
   button:disabled { opacity: 0.4; cursor: default; }
   .layers { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
   .layer { display: grid; grid-template-columns: 44px 1fr auto; gap: 8px; align-items: center; border: 1px solid var(--fg-faint); padding: 6px; }
+  .layer .swatch { width: 44px; height: 44px; border: 1px solid var(--fg-dim); cursor: grab; position: relative; touch-action: none; }
+  .layer .swatch:hover { border-color: var(--fg); }
+  .layer .swatch input { position: absolute; left: 0; top: 0; width: 100%; height: 100%; opacity: 0; pointer-events: none; }
+  .layer .swatch .imgc { position: absolute; left: 0; right: 0; bottom: 0; height: 9px; border-top: 1px solid #000; pointer-events: none; }
+  .layer.dragging { opacity: 0.45; }
+  input[type=text] { width: 100%; padding: 3px 6px; }
+  .filRow { display: grid; grid-template-columns: 40px 1fr 78px auto; gap: 6px; align-items: center; margin: 4px 0; }
+  .filRow input[type=color] { width: 40px; height: 28px; padding: 0; border: 1px solid var(--fg-dim); cursor: pointer; }
+  .filRow button { padding: 2px 8px; }
+  #filPop { position: fixed; z-index: 50; display: none; background: #000; border: 1px solid var(--fg); padding: 10px;
+            width: 380px; max-height: 70vh; overflow-y: auto; box-shadow: 0 0 0 4px rgba(0,0,0,0.6); }
+  #filPop .ttl { margin-bottom: 8px; }
+  #filPop .filGrid { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin-bottom: 8px; }
+  #filPop .filGrid button, #filPop .acts button { display: flex; align-items: center; gap: 8px; text-align: left; width: 100%; }
+  #filPop .acts { display: grid; gap: 4px; border-top: 1px solid var(--fg-faint); padding-top: 8px; }
+  .dot { width: 22px; height: 22px; border: 1px solid var(--fg-dim); flex: none; }
+  .layer.dropTarget { outline: 2px dashed var(--fg); outline-offset: -2px; }
+  body.dragLayer, body.dragLayer * { cursor: grabbing !important; user-select: none; }
   .layer input[type=color] { width: 44px; height: 44px; padding: 0; border: 1px solid var(--fg-dim); cursor: pointer; }
   .layer .info { font-size: 14px; line-height: 1.45; min-width: 0; }
   .layer .info b { font-size: 15px; }
@@ -80,7 +98,7 @@
 </head>
 <body>
 <header>
-  <h1>SOLID COLOR 3D PRINT</h1><span class="ver">v001.4</span>
+  <h1>SOLID COLOR 3D PRINT</h1><span class="ver">v001.5</span>
   <span class="hint">image → stacked colour relief → 3MF for Bambu Studio</span>
 </header>
 
@@ -91,11 +109,12 @@
       <div class="sizeGrid">
         <label for="plateW">Width <span class="unit">mm</span></label>
         <button id="btnSwap" title="Swap width and height">⇅ Swap</button>
-        <input type="number" id="plateW" value="200" min="10" max="320" step="1">
+        <input type="number" id="plateW" value="200" min="10" max="340" step="1">
         <label for="plateH">Height <span class="unit">mm</span></label>
-        <input type="number" id="plateH" value="150" min="10" max="320" step="1">
+        <input type="number" id="plateH" value="150" min="10" max="340" step="1">
       </div>
       <label class="chk" title="Changing width or height keeps the current aspect ratio"><input type="checkbox" id="lockAspect"> Lock aspect ratio</label>
+      <div class="note" id="bedNote">Max 340 × 320, or 320 × 340 (then turned 90° on the H2S bed).</div>
       <div class="row"><label for="cornerR">Corner radius <span class="unit">mm</span></label><input type="number" id="cornerR" value="3" min="0" max="50" step="0.5"></div>
       <div class="row"><label for="borderW">Frame width <span class="unit">mm</span></label><input type="number" id="borderW" value="5" min="0" max="50" step="0.5"></div>
       <div class="row"><label for="borderLevel">Frame raised to</label><select id="borderLevel"></select></div>
@@ -111,11 +130,25 @@
         <select id="layerH"></select></div>
       <div style="display:flex; gap:8px; margin-top:6px;">
         <button id="btnAutoPalette" title="Re-detect the colours from the image">Auto-detect colours</button>
+        <button id="btnMatchFil" title="Give each layer the closest filament from 'My filaments'">Match my filaments</button>
       </div>
       <div class="layers" id="layers"></div>
       <div class="note">Top of the list = top layer. Each layer also covers every area of the layers above it,
         so filament changes = colours − 1. 🎯 = pick the colour by clicking the image.
+        Colour square: big part = filament colour, bottom strip = image colour it matches.
+        Click it to choose a filament, drag it onto another layer to move it.
         Tip: dark colours on top hide what is underneath.</div>
+    </fieldset>
+
+    <fieldset>
+      <legend>My filaments</legend>
+      <div id="filList"></div>
+      <div style="display:flex; gap:8px; margin-top:6px;">
+        <button id="btnFilAdd">+ Add filament</button>
+        <button id="btnFilReset" title="Back to the default list">Reset list</button>
+      </div>
+      <div class="note">Your spools: colour, name, and optionally the filament number it has in Bambu Studio
+        (choosing it for a layer then also sets “print with”). Saved in this browser.</div>
     </fieldset>
 
     <fieldset>
@@ -172,6 +205,7 @@
     </div>
   </section>
 </main>
+<div id="filPop"></div>
 
 <footer id="status">Ready. Drop an image to start.</footer>
 
@@ -896,7 +930,7 @@ const Core = (() => {
   //
   // Layout: one object whose mesh holds all parts back to back; Metadata/Slic3r_PE_model.config
   // splits it into volumes by triangle range (firstid..lastid) and gives each volume its filament.
-  function build3mfFiles(parts, objName, bedCenter) {
+  function build3mfFiles(parts, objName, bedCenter, turn90) {
     const enc = new TextEncoder();
     const chunks = [`<?xml version="1.0" encoding="UTF-8"?>
 <model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" xmlns:slic3rpe="http://schemas.slic3r.org/3mf/2017/06">
@@ -937,7 +971,7 @@ const Core = (() => {
   </object>
  </resources>
  <build>
-  <item objectid="1" transform="1 0 0 0 1 0 0 0 1 ${fmt(bedCenter[0])} ${fmt(bedCenter[1])} 0" printable="1"/>
+  <item objectid="1" transform="${turn90 ? "0 1 0 -1 0 0" : "1 0 0 0 1 0"} 0 0 1 ${fmt(bedCenter[0])} ${fmt(bedCenter[1])} 0" printable="1"/>
  </build>
 </model>
 `);
@@ -1042,7 +1076,8 @@ if (typeof module !== "undefined") module.exports = Core;
     order: [],            // palette indices bottom -> top
     thick: [1.6, 0.6, 0.6, 0.6],
     fil: [1, 2, 3, 4],    // Bambu Studio filament number per layer (bottom -> top)
-    bias: [0, 0, 0, 0],   // threshold per palette colour: + grows that colour, − shrinks it
+    bias: [0, 0, 0, 0],
+    show: [],             // per palette colour: chosen filament {hex, name} (null = show the image colour)   // threshold per palette colour: + grows that colour, − shrinks it
     stats: null,          // last per-layer stats, kept so the layer list doesn't jump while re-rendering
     negative: false,
     picking: -1,          // palette index waiting for an eyedropper click
@@ -1240,13 +1275,18 @@ if (typeof module !== "undefined") module.exports = Core;
     const zs = S.order.map((_, lvl) => { const t = snapThick(S.thick[lvl], p.layerH); const r = [z, z + t]; z += t; return r; });
     for (let lvl = S.order.length - 1; lvl >= 0; lvl--) {
       const pi = S.order[lvl], col = S.palette[pi];
-      const row = document.createElement("div"); row.className = "layer";
-      const ci = document.createElement("input"); ci.type = "color"; ci.value = hex(col);
-      ci.oninput = () => { S.palette[pi] = unhex(ci.value); scheduleProcess("palette", 300); };
+      const row = document.createElement("div"); row.className = "layer"; row.dataset.lvl = lvl;
+      const ci = document.createElement("input"); ci.type = "color"; ci.value = hex(col); ci.tabIndex = -1;
+      const sw = document.createElement("div"); sw.className = "swatch"; sw.style.background = dispHex(pi);
+      sw.title = "Click: choose the filament · drag onto another layer: move this colour there\n(bottom strip = colour detected in the image)";
+      const strip = document.createElement("div"); strip.className = "imgc"; strip.style.background = hex(col);
+      sw.append(ci, strip);
+      ci.oninput = () => { S.palette[pi] = unhex(ci.value); strip.style.background = ci.value; if (!S.show[pi]) sw.style.background = ci.value; scheduleProcess("palette", 300); };
+      sw.onpointerdown = e => dragSwatch(e, sw, ci, row, lvl);
       const info = document.createElement("div"); info.className = "info";
       const name = lvl === 0 ? "Layer 1 · base" : `Layer ${lvl + 1}${lvl === S.order.length - 1 ? " · top" : ""}`;
       const st = stats && stats[lvl];
-      info.innerHTML = `<b>${name}</b><br>` +
+      info.innerHTML = `<b>${name}</b>` + (S.show[pi] ? ` <span class="dim">· ${escHtml(S.show[pi].name)}</span>` : "") + `<br>` +
         `<span class="dim">z ${zs[lvl][0].toFixed(2)}–${zs[lvl][1].toFixed(2)} mm</span>` +
         `<br><span class="dim">visible ${st ? st.pct.toFixed(1) : "–"}% · ≈${st ? st.grams.toFixed(1) : "–"} g</span>`;
       const th = document.createElement("div"); th.className = "thick";
@@ -1289,9 +1329,135 @@ if (typeof module !== "undefined") module.exports = Core;
       pk.onclick = () => { S.picking = pi; cropCanvas.classList.add("picking"); pk.classList.add("active"); status("Click on the image to pick this colour."); };
       if (S.picking === pi) pk.classList.add("active");
       btns.append(up, pk, dn);
-      row.append(ci, info, btns);
+      row.append(sw, info, btns);
       box.appendChild(row);
     }
+  }
+  // ---------- my filaments ----------
+  const FIL_KEY = "solid-color-3dprint.filaments";
+  const FIL_DEFAULT = [     // Bambu PLA Basic colours
+    { name: "Jade White", hex: "#ffffff", fil: 0 }, { name: "Black", hex: "#000000", fil: 0 },
+    { name: "Red", hex: "#c12e1f", fil: 0 },        { name: "Yellow", hex: "#f4ee2a", fil: 0 },
+    { name: "Orange", hex: "#ff6a13", fil: 0 },     { name: "Bambu Green", hex: "#00ae42", fil: 0 },
+    { name: "Blue", hex: "#0a2989", fil: 0 },       { name: "Gray", hex: "#8e9089", fil: 0 },
+  ];
+  let FIL = (() => { try { const v = JSON.parse(localStorage.getItem(FIL_KEY)); if (Array.isArray(v)) return v; } catch { } return FIL_DEFAULT.map(f => ({ ...f })); })();
+  const saveFil = () => { try { localStorage.setItem(FIL_KEY, JSON.stringify(FIL)); } catch { } };
+  const escHtml = t => String(t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  function dispHex(pi) { return S.show[pi] ? S.show[pi].hex : hex(S.palette[pi]); }
+  function colDist(a, b) { const dr = a[0] - b[0], dg = a[1] - b[1], db = a[2] - b[2]; return 2 * dr * dr + 4 * dg * dg + 3 * db * db; }
+
+  function renderFilList() {
+    const box = $("filList"); box.innerHTML = "";
+    FIL.forEach((f, i) => {
+      const r = document.createElement("div"); r.className = "filRow";
+      const c = Object.assign(document.createElement("input"), { type: "color", value: f.hex, title: "Spool colour" });
+      const n = Object.assign(document.createElement("input"), { type: "text", value: f.name, title: "Name" });
+      const s = document.createElement("select"); s.title = "Filament number in Bambu Studio (optional)";
+      s.appendChild(Object.assign(document.createElement("option"), { value: 0, textContent: "F –" }));
+      for (let k = 1; k <= 8; k++) s.appendChild(Object.assign(document.createElement("option"), { value: k, textContent: "F" + k }));
+      s.value = String(f.fil || 0);
+      const x = Object.assign(document.createElement("button"), { textContent: "✕", title: "Remove" });
+      c.oninput = () => { f.hex = c.value; saveFil(); };
+      n.oninput = () => { f.name = n.value; saveFil(); };
+      s.onchange = () => { f.fil = parseInt(s.value, 10); saveFil(); };
+      x.onclick = () => { FIL.splice(i, 1); saveFil(); renderFilList(); };
+      r.append(c, n, s, x); box.appendChild(r);
+    });
+  }
+  function chooseFil(lvl, f) {
+    const pi = S.order[lvl];
+    S.show[pi] = f ? { hex: f.hex, name: f.name } : null;
+    if (f && f.fil) S.fil[lvl] = f.fil;
+    renderLayers(); drawPreview();
+  }
+  // each layer gets the closest filament; a filament is used once while there are enough of them
+  function matchFilaments() {
+    if (!S.order.length || !FIL.length) return;
+    const pairs = [];
+    S.order.forEach((pi, lvl) => FIL.forEach((f, j) => pairs.push([colDist(S.palette[pi], unhex(f.hex)), lvl, j])));
+    pairs.sort((a, b) => a[0] - b[0]);
+    const doneL = new Set(), usedF = new Set();
+    for (const [, lvl, j] of pairs) {
+      if (doneL.has(lvl) || (usedF.has(j) && usedF.size < FIL.length)) continue;
+      doneL.add(lvl); usedF.add(j);
+      const f = FIL[j], pi = S.order[lvl];
+      S.show[pi] = { hex: f.hex, name: f.name }; if (f.fil) S.fil[lvl] = f.fil;
+    }
+    renderLayers(); drawPreview();
+    status("Layers matched to the closest filaments.");
+  }
+  const pop = $("filPop");
+  function closeFilPop() { pop.style.display = "none"; }
+  function openFilPop(sw, ci, lvl) {
+    const pi = S.order[lvl];
+    pop.innerHTML = "";
+    pop.appendChild(Object.assign(document.createElement("div"), { className: "ttl", textContent: `Filament for layer ${lvl + 1}` }));
+    const grid = document.createElement("div"); grid.className = "filGrid";
+    const ranked = FIL.map(f => [colDist(S.palette[pi], unhex(f.hex)), f]).sort((a, b) => a[0] - b[0]);
+    ranked.forEach(([, f], k) => {
+      const b = document.createElement("button");
+      b.innerHTML = `<span class="dot" style="background:${f.hex}"></span><span>${escHtml(f.name)}${f.fil ? ` <span class="dim">F${f.fil}</span>` : ""}${k === 0 ? ` <span class="dim">· closest</span>` : ""}</span>`;
+      b.onclick = () => { closeFilPop(); chooseFil(lvl, f); };
+      grid.appendChild(b);
+    });
+    if (!FIL.length) grid.appendChild(Object.assign(document.createElement("div"), { className: "dim", textContent: "No filaments yet: add them under “My filaments”." }));
+    pop.appendChild(grid);
+    const acts = document.createElement("div"); acts.className = "acts";
+    const act = (html, fn, tip) => { const b = document.createElement("button"); b.innerHTML = html; b.title = tip; b.onclick = () => { closeFilPop(); fn(); }; acts.appendChild(b); };
+    act(`<span class="dot" style="background:${hex(S.palette[pi])}"></span>Show the image colour (no filament)`, () => chooseFil(lvl, null), "Preview and file names use the colour detected in the image");
+    const cc = Object.assign(document.createElement("input"), { type: "color", value: dispHex(pi) });
+    cc.style.cssText = "position:absolute; opacity:0; pointer-events:none; width:1px; height:1px;";
+    pop.appendChild(cc);
+    cc.oninput = () => { S.show[pi] = { hex: cc.value, name: "custom " + cc.value }; sw.style.background = cc.value; drawPreview(); };
+    cc.onchange = () => renderLayers();
+    const keep = (html, fn, tip) => { const b = document.createElement("button"); b.innerHTML = html; b.title = tip; b.onclick = fn; acts.appendChild(b); };
+    keep(`<span class="dot" style="background:conic-gradient(red,yellow,lime,cyan,blue,magenta,red)"></span>Custom filament colour…`, () => { try { cc.showPicker(); } catch { cc.click(); } }, "Any colour, not from the list");
+    act(`<span class="dot" style="background:${hex(S.palette[pi])}"></span>Edit the image colour…`, () => { try { ci.showPicker(); } catch { ci.click(); } },
+      "Changes which pixels belong to this layer (same as the old colour box)");
+    pop.appendChild(acts);
+    pop.style.display = "block";
+    const r = sw.getBoundingClientRect(), pw = pop.offsetWidth, ph = pop.offsetHeight;
+    pop.style.left = Math.max(8, Math.min(innerWidth - pw - 8, r.right + 8)) + "px";
+    pop.style.top = Math.max(8, Math.min(innerHeight - ph - 8, r.top)) + "px";
+  }
+  document.addEventListener("pointerdown", e => { if (pop.style.display === "block" && !pop.contains(e.target)) closeFilPop(); }, true);
+  document.addEventListener("keydown", e => { if (e.key === "Escape") closeFilPop(); });
+
+  // drag a colour swatch onto another layer row; a plain click opens the filament chooser
+  function dragSwatch(e, sw, ci, row, lvl) {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const box = $("layers"), rows = [...box.querySelectorAll(".layer")], x0 = e.clientX, y0 = e.clientY;
+    let dragging = false, target = null;
+    try { sw.setPointerCapture(e.pointerId); } catch { }
+    const move = ev => {
+      if (!dragging && Math.hypot(ev.clientX - x0, ev.clientY - y0) > 5) {
+        dragging = true; row.classList.add("dragging"); document.body.classList.add("dragLayer");
+      }
+      if (!dragging) return;
+      let t = rows.find(r => { const b = r.getBoundingClientRect(); return ev.clientY >= b.top && ev.clientY <= b.bottom; });
+      if (!t) t = ev.clientY < rows[0].getBoundingClientRect().top ? rows[0] : rows[rows.length - 1];
+      if (t !== target) {
+        if (target) target.classList.remove("dropTarget");
+        target = t; if (t !== row) t.classList.add("dropTarget");
+      }
+    };
+    const up = () => {
+      sw.removeEventListener("pointermove", move); sw.removeEventListener("pointerup", up); sw.removeEventListener("pointercancel", up);
+      row.classList.remove("dragging"); document.body.classList.remove("dragLayer");
+      if (target) target.classList.remove("dropTarget");
+      if (!dragging) { openFilPop(sw, ci, lvl); return; }
+      if (target && target !== row) moveLevel(lvl, parseInt(target.dataset.lvl, 10));
+    };
+    sw.addEventListener("pointermove", move); sw.addEventListener("pointerup", up); sw.addEventListener("pointercancel", up);
+  }
+  // move the colour at level a to level b; the ones in between shift by one. Thickness stays with the position.
+  function moveLevel(a, b) {
+    if (a === b) return;
+    const mv = arr => { if (arr) { const [x] = arr.splice(a, 1); arr.splice(b, 0, x); } };
+    mv(S.order); mv(S.fil); mv(S.stats);     // filament and shown stats follow their colour
+    renderLayers(); scheduleProcess("order", 50);
   }
   function swapLevels(a, b) {
     [S.order[a], S.order[b]] = [S.order[b], S.order[a]];
@@ -1333,7 +1499,7 @@ if (typeof module !== "undefined") module.exports = Core;
       const { rgba } = rasterizeInner(p);
       S.palette = Core.kmeans(rgba, p.n);
       S.order = S.palette.map((_, i) => i);   // most frequent colour = base
-      S.fil = [1, 2, 3, 4]; S.bias = [0, 0, 0, 0]; S.stats = null;
+      S.fil = [1, 2, 3, 4]; S.bias = [0, 0, 0, 0]; S.stats = null; S.show = [];
       dirtyA = true;
     }
     let g;
@@ -1392,7 +1558,7 @@ if (typeof module !== "undefined") module.exports = Core;
     const r = S.result; if (!r) return;
     const { w, h, masks, fields, thick, p } = r, n = p.n;
     const img = new ImageData(w, h), D = img.data;
-    const cols = S.order.map(pi => S.palette[pi]);
+    const cols = S.order.map(pi => unhex(dispHex(pi)));
     const H = new Float32Array(w * h);
     for (let i = 0; i < w * h; i++) {
       if (!masks[0][i]) { H[i] = -1; continue; }
@@ -1447,7 +1613,7 @@ if (typeof module !== "undefined") module.exports = Core;
         ? [{ outer: Core.roundedRectLoop(p.W, p.H, p.cornerR), holes: [] }]
         : Core.fieldToGroups(r.fields[k], r.w, r.h, p.W, p.H, p.tol);
       const mesh = Core.extrude(groups, z0, z1);
-      const col = hex(S.palette[S.order[k]]);
+      const col = dispHex(S.order[k]);
       parts.push({ name: `L${k + 1} F${S.fil[k]} ${col}`, mesh, extruder: S.fil[k], col });
     }
     return parts;
@@ -1468,7 +1634,7 @@ if (typeof module !== "undefined") module.exports = Core;
       const base = `${S.srcName}_${S.result.p.W}x${S.result.p.H}`;
       let blob, name;
       if (kind === "3mf") {
-        blob = await Core.makeZip(Core.build3mfFiles(parts, base, BED_CENTER));
+        blob = await Core.makeZip(Core.build3mfFiles(parts, base, BED_CENTER, S.result.p.H > 320));
         blob = new Blob([blob], { type: "model/3mf" });
         name = base + ".3mf";
       } else {
@@ -1485,6 +1651,10 @@ if (typeof module !== "undefined") module.exports = Core;
 
   // ---------- control wiring ----------
   $("btnAutoPalette").onclick = () => scheduleProcess("auto", 0);
+  $("btnMatchFil").onclick = matchFilaments;
+  $("btnFilAdd").onclick = () => { FIL.push({ name: "New filament", hex: "#808080", fil: 0 }); saveFil(); renderFilList(); };
+  $("btnFilReset").onclick = () => { FIL = FIL_DEFAULT.map(f => ({ ...f })); saveFil(); renderFilList(); };
+  renderFilList();
   $("nColors").onchange = () => { renderBorderLevels(); S.palette = []; scheduleProcess("palette", 0); };
   $("layerH").onchange = () => { renderLayers(); scheduleProcess("thick", 50); };
 
@@ -1511,7 +1681,16 @@ if (typeof module !== "undefined") module.exports = Core;
 
   // plate size: swap and aspect lock
   let aspect = 200 / 150;
-  const clampSize = v => Math.max(10, Math.min(320, Math.round(v)));
+  // H2S bed: 340 (X) × 320 (Y). A plate taller than 320 is turned 90° on the bed at export,
+  // so either side may be up to 340 as long as the other one is ≤ 320.
+  const clampSize = v => Math.max(10, Math.min(340, Math.round(v)));
+  function fitBed(W, H, which, locked) {
+    if (W > 320 && H > 320) {
+      if (locked) { const k = 320 / Math.min(W, H); W = Math.round(W * k); H = Math.round(H * k); }
+      else if (which === "W") H = 320; else W = 320;
+    }
+    return [W, H];
+  }
   function plateChanged() { drawCrop(); scheduleProcess("plate"); }
   function sizeEdited(which) {
     let W = clampSize(num("plateW")), H = clampSize(num("plateH"));
@@ -1519,6 +1698,7 @@ if (typeof module !== "undefined") module.exports = Core;
       if (which === "W") { H = clampSize(W / aspect); W = clampSize(H * aspect); }
       else { W = clampSize(H * aspect); H = clampSize(W / aspect); }
     }
+    [W, H] = fitBed(W, H, which, $("lockAspect").checked);
     $("plateW").value = W; $("plateH").value = H;
     if (!$("lockAspect").checked) aspect = W / H;
     plateChanged();
