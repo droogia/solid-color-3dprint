@@ -1,6 +1,6 @@
 # Solid Color 3D Print
 
-Current version: **v001.9** — `solid-color-3dprint-v001_9.html`
+Current version: **v002.0** — `solid-color-3dprint-v002_0.html`
 
 **Use it online:** <https://droogia.github.io/solid-color-3dprint/> (`index.html` opens the
 current version), or download the HTML file and open it locally.
@@ -52,9 +52,12 @@ so very little filament is wasted on purging.
 6. Check the **Preview**. It shows what will actually be printed, after clean-up.
    To fix the colour map by hand, use the **✎ Brush** (or press B): pick a colour (or *Erase*
    to go back to the automatic colours) and paint on the preview. Size in mm, `[` `]` change it,
-   Ctrl+Z / Ctrl+Y undo / redo, *Clear edits* removes them all. Edits are stored on the image
+   Ctrl+Z / Ctrl+Y undo / redo, **Shift+click** draws a straight line from the end of the previous
+   stroke, *Clear edits* removes them all. Edits are stored on the image
    itself, so they survive re-framing, resizing, rotating and a new colour detection.
-7. **Export 3MF**, or *Export STLs (zip)* as a fallback.
+7. **Save project** keeps everything (image, crop, colours, filaments, brush edits, all settings) in one
+   `.scp.json` file; open it again with **Load project** or by dropping it on the page.
+8. **Export 3MF**, or *Export STLs (zip)* as a fallback.
 
 ### Bambu Studio
 
@@ -88,6 +91,9 @@ through, while black hides anything underneath even at 2–3 layers.
 | First layer | Studio's *Initial layer height*. The base is rounded to first layer + whole layers and every other layer to whole layers, so each colour change falls on a real layer boundary |
 | Build | *stacked*: the relief described above; filament changes = colours − 1, but where a colour stands next to a lower area its wall shows stripes of the colours underneath. *columns*: same relief and heights, but every colour is a solid column of its own filament standing on the base, so all walls are single-coloured; several colours share the same layers, so there are many more filament changes (the summary estimates them). *face-down*: the picture is printed flat on the build plate, **mirrored**, with all colours in the first *Face depth* mm and a one-colour backing (the bottom colour of the list) on top. The face gets the plate's finish and has no walls; about (colours − 1) × face layers filament changes. In face-down the base row's thickness is the backing thickness; frame raising doesn't apply. Undercut is for *stacked* only |
 | Face depth | face-down only: thickness of the coloured face (first layer + whole layers); 0.6 mm hides what's behind for most colours, very light ones may need 0.8 |
+| Tiles | split a picture larger than the bed into *across × down* tiles (plate background only). Each tile is a separate object in the 3MF. The tiles are joined with **pins cut from 1.75 mm filament, 11 mm long**, glued into square 2.1 mm holes in the tile edges (every ~50 mm along each seam); the base is raised to at least 3.8 mm for them. With tiles the plate can be up to 340 mm per tile across and down; big plates get a lower resolution automatically |
+| Hanging | pockets in the back: *keyhole* (1, 2 or 4; screw head up to Ø 9 mm and 2.4 mm tall, shank up to 4.5 mm; base raised to 4.2 mm) or *magnets* (1, 2 or 4, with their Ø and thickness; base raised to magnet thickness + 1 mm). *From the edge* places them. Pockets that don't fit completely inside one tile or inside a cut-out shape are left out (the status bar says so). Face-down prints get them in the top of the backing |
+| Outline | draws a band of one of the picture's colours along every border between two other colours (comic-book look; also hides small gaps). *Outline width* in mm |
 | Background | *plate*: the bottom colour is a full plate (with corner radius and frame). *cut-out*: the bottom colour of the list is the image background and is **not printed**; the print is the shape of the other colours, and the first printed colour becomes the base. 2 colours + cut-out = a one-colour shape |
 | Undercut hidden layers | optional: pulls back the hidden part of each lower layer from the walls by *Undercut* mm, so the colour above overhangs slightly and hides the coloured stripes of the layers below it (mostly seen from above; the deeper the stack, the less it hides). Lines narrower than 2 × undercut + *Min support width* keep their full support |
 | Resolution | internal raster in px/mm (8 is plenty for a 0.4 mm nozzle) |
@@ -123,6 +129,8 @@ the page. The biggest lever left is **Resolution**: 6 px/mm instead of 8 is abou
 still finer than a 0.4 mm nozzle can print.
 
 ## Version history
+
+* **v002.0** (2026-12-01): save / load project; tiling with 1.75 mm filament pins (multi-object 3MF, plates up to 4 × 4 tiles); keyhole or magnet pockets in the back (base raised automatically); outline stroke; Shift+click straight brush lines.
 
 * **v001.9** (2026-12-01): SVG import (file, drop or pasted text, rendered at high resolution, mm/cm/in/pt sizes understood); exact colours for flat-colour images; transparency is a colour of its own instead of white.
 
