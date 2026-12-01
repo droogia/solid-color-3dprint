@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Solid Color 3D Print v001.6</title>
+<title>Solid Color 3D Print v001.7</title>
 <style>
   :root {
     --bg: #000;
@@ -36,6 +36,10 @@
   .canvasWrap.dragover { outline: 3px dashed var(--fg); outline-offset: -6px; }
   .paneBar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 10px; border-top: 1px solid var(--fg-dim); min-height: 42px; }
   .paneBar .sp { flex: 1; }
+  #brushCanvas { pointer-events: none; }
+  #brushCol { width: auto; max-width: 230px; }
+  #prevWrap.brushing #previewCanvas { cursor: none; }
+  #btnBrush.active { background: var(--fg); color: #000; }
   fieldset { border: 1px solid var(--fg-dim); margin: 0 0 10px 0; padding: 8px 10px 10px; }
   fieldset legend { padding: 0 6px; }
   .row { display: grid; grid-template-columns: 1fr 110px; align-items: center; gap: 8px; margin: 5px 0; }
@@ -100,7 +104,7 @@
 </head>
 <body>
 <header>
-  <h1>SOLID COLOR 3D PRINT</h1><span class="ver">v001.6</span>
+  <h1>SOLID COLOR 3D PRINT</h1><span class="ver">v001.7</span>
   <span class="hint">image → stacked colour relief → 3MF for Bambu Studio</span>
 </header>
 
@@ -135,6 +139,10 @@
         <select id="layerH"></select></div>
       <div class="row"><label for="firstH" title="Bambu Studio's 'Initial layer height' (Quality tab). Colour changes are placed on real layer boundaries counted from it.">First layer <span class="unit">mm</span></label>
         <input type="number" id="firstH" value="0.20" min="0.05" max="0.8" step="0.01"></div>
+      <div class="row"><label for="printMode" title="Face-up: stacked relief, few filament changes. Face-down: the picture is printed flat on the build plate (mirrored), all colours in the first layers, one-colour backing on top: smooth face with the plate's finish, no coloured walls, more filament changes.">Print</label>
+        <select id="printMode"><option value="up" selected>face-up</option><option value="down">face-down</option></select></div>
+      <div class="row" id="rowFaceD"><label for="faceDepth" title="Thickness of the coloured face (first layer + whole layers). 0.6 mm hides what's behind for most colours; light colours may need 0.8">Face depth <span class="unit">mm</span></label>
+        <input type="number" id="faceDepth" value="0.6" min="0.1" max="3" step="0.05"></div>
       <div style="display:flex; gap:8px; margin-top:6px;">
         <button id="btnAutoPalette" title="Re-detect the colours from the image">Auto-detect colours</button>
         <button id="btnSuggest" title="Background colour at the bottom, outline colour right above it, the others by area">Suggest order</button>
@@ -208,7 +216,17 @@
 
   <section class="pane">
     <h2>2 · Preview (as printed)</h2>
-    <div class="canvasWrap"><canvas id="previewCanvas"></canvas></div>
+    <div class="canvasWrap" id="prevWrap"><canvas id="previewCanvas"></canvas><canvas id="brushCanvas"></canvas></div>
+    <div class="paneBar">
+      <button id="btnBrush" title="Brush: paint a layer colour onto the preview to fix the colour map (B)">✎ Brush</button>
+      <select id="brushCol" title="Colour to paint, or Erase to go back to the automatic colours"></select>
+      <label class="dim" for="brushSize">size</label>
+      <input type="number" id="brushSize" value="2" min="0.2" max="40" step="0.2" style="width:70px" title="Brush diameter in mm on the plate ( [ and ] change it )">
+      <span class="dim">mm</span>
+      <button id="btnUndo" title="Undo (Ctrl+Z)">↶</button>
+      <button id="btnRedo" title="Redo (Ctrl+Y)">↷</button>
+      <button id="btnClearEdits" title="Remove all brush edits (can be undone)">Clear edits</button>
+    </div>
     <div class="paneBar">
       <label class="chk"><input type="checkbox" id="chkShade" checked> Relief shading</label>
       <span class="sp"></span>
@@ -460,22 +478,29 @@ const Core = (() => {
     }
   }
   // Suggested stacking order for labels (w*h palette indices) of n colours:
-  // bottom = colour touching the image edge most (background), then the colour taking part in most
-  // colour boundaries (the outline), then the rest by area, largest first.
+  // bottom = colour touching the image edge most (background); then the outline = the colour in contact
+  // with most other colour area; then the rest by area, largest first. Contacts are measured after a small
+  // erosion, so the 1–2 px rings that anti-aliasing leaves between two colours don't count.
   function suggestOrder(L, w, h, n) {
-    const edge = new Float64Array(n), area = new Float64Array(n), bnd = new Float64Array(n);
+    const N = w * h, edge = new Float64Array(n), area = new Float64Array(n), contact = new Float64Array(n);
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-      const i = y * w + x, a = L[i];
-      area[a]++;
+      const a = L[y * w + x]; area[a]++;
       if (x === 0 || y === 0 || x === w - 1 || y === h - 1) edge[a]++;
-      if (x < w - 1 && L[i + 1] !== a) { bnd[a]++; bnd[L[i + 1]]++; }
-      if (y < h - 1 && L[i + w] !== a) { bnd[a]++; bnd[L[i + w]]++; }
+    }
+    const E = [];
+    for (let c = 0; c < n; c++) { const M = new Uint8Array(N); for (let i = 0; i < N; i++) M[i] = L[i] === c ? 1 : 0; E.push(erode(M, w, h, 1.5)); }
+    for (let c = 0; c < n; c++) {
+      const O = new Uint8Array(N);
+      for (let d = 0; d < n; d++) if (d !== c) { const Ed = E[d]; for (let i = 0; i < N; i++) if (Ed[i]) O[i] = 1; }
+      const Dl = dilate(O, w, h, 4), Ec = E[c];
+      let k = 0; for (let i = 0; i < N; i++) if (Ec[i] && Dl[i]) k++;
+      contact[c] = k;
     }
     const idx = [...Array(n).keys()];
     const base = idx.reduce((b, c) => edge[c] > edge[b] || (edge[c] === edge[b] && area[c] > area[b]) ? c : b, 0);
     const rest = idx.filter(c => c !== base);
     if (!rest.length) return [base];
-    const outline = rest.reduce((b, c) => bnd[c] > bnd[b] ? c : b, rest[0]);
+    const outline = rest.reduce((b, c) => contact[c] > contact[b] ? c : b, rest[0]);
     return [base, outline, ...rest.filter(c => c !== outline).sort((a, b) => area[b] - area[a])];
   }
 
@@ -1122,6 +1147,11 @@ if (typeof module !== "undefined") module.exports = Core;
     bias: [0, 0, 0, 0, 0],   // threshold per palette colour: + grows that colour, − shrinks it
     show: [],             // per palette colour: chosen filament {hex, name} (null = show the image colour)
     needSuggest: false,   // apply the suggested order once the labels exist
+    edit: null,           // brush edits on the source image: Uint8Array(src w*h), 0 = automatic, v = palette index + 1
+    editPal: null,        // palette the edit values refer to (used to remap them after a new detection)
+    undo: [], redo: [],   // brush history: {idx: Int32Array, old: Uint8Array, nu: Uint8Array}
+    brushPi: -2,          // palette index painted by the brush, -1 = erase, -2 = not chosen yet (top colour)
+    brushing: false,
     stats: null,          // last per-layer stats, kept so the layer list doesn't jump while re-rendering
     negative: false,
     picking: -1,          // palette index waiting for an eyedropper click
@@ -1149,9 +1179,11 @@ if (typeof module !== "undefined") module.exports = Core;
       W, H, res, border, cut,
       lo: cut ? 1 : 0,                  // lowest printed level (level 0 = background is not printed when cut)
       firstH: Math.max(0.05, num("firstH") || 0.2),
-      undercut: $("chkUndercut").checked, ucDepth: Math.max(0.05, num("ucDepth")), ucMin: Math.max(0, num("ucMin")),
+      faceDown: $("printMode").value === "down",
+      faceDepth: Math.max(0.05, num("faceDepth") || 0.6),
+      undercut: $("chkUndercut").checked && $("printMode").value !== "down", ucDepth: Math.max(0.05, num("ucDepth")), ucMin: Math.max(0, num("ucMin")),
       cornerR: Math.max(0, num("cornerR")),
-      borderLevel: parseInt($("borderLevel").value || "0", 10),
+      borderLevel: $("printMode").value === "down" ? 0 : parseInt($("borderLevel").value || "0", 10),
       n: parseInt($("nColors").value, 10),
       layerH: parseFloat($("layerH").value),
       despeckle: Math.round(num("despeckle")),
@@ -1164,6 +1196,11 @@ if (typeof module !== "undefined") module.exports = Core;
   function snapFirst(t, lh, f) { return f + Math.max(0, Math.round((t - f) / lh)) * lh; }
   function snapSlot(j, t, p) { return j === 0 ? snapFirst(t, p.layerH, p.firstH) : snapThick(t, p.layerH); }
   function slotLayers(j, t, p) { return j === 0 ? 1 + Math.round((t - p.firstH) / p.layerH) : Math.round(t / p.layerH); }
+  // face-down: coloured face [0, D] (first layer + whole layers), backing [D, D + t] in the bottom printed colour
+  function faceInfo(p) {
+    const D = snapFirst(p.faceDepth, p.layerH, p.firstH), t = snapThick(S.thick[0], p.layerH);
+    return { D, t, nD: 1 + Math.round((D - p.firstH) / p.layerH), nt: Math.round(t / p.layerH), total: D + t };
+  }
   // per level: thickness (0 = not printed), z range, number of print layers, slot index
   function stackInfo(p, n) {
     const thick = [], z0 = [], z1 = [], nl = [], slot = [];
@@ -1230,6 +1267,7 @@ if (typeof module !== "undefined") module.exports = Core;
     c.width = s.height; c.height = s.width;
     const x = c.getContext("2d");
     x.translate(c.width / 2, c.height / 2); x.rotate(dir * Math.PI / 2); x.drawImage(s, -s.width / 2, -s.height / 2);
+    rotateEdits(dir);
     S.src = c; fitImage(true);
   }
 
@@ -1292,7 +1330,7 @@ if (typeof module !== "undefined") module.exports = Core;
       c.getContext("2d", { willReadFrequently: true }).drawImage(img, 0, 0);
       URL.revokeObjectURL(url);
       S.src = c; S.srcName = (file.name || "image").replace(/\.[^.]+$/, "");
-      S.palette = []; S.order = []; S.stats = null;
+      S.palette = []; S.order = []; S.stats = null; resetEdits();
       S.negative = false; $("btnNeg").classList.remove("active");
       drawCrop(); fitImage(true);
       status(`Loaded ${file.name || "pasted image"} (${c.width}×${c.height}).`);
@@ -1346,22 +1384,29 @@ if (typeof module !== "undefined") module.exports = Core;
       ci.oninput = () => { S.palette[pi] = unhex(ci.value); strip.style.background = ci.value; if (!S.show[pi]) sw.style.background = ci.value; scheduleProcess("palette", 300); };
       sw.onpointerdown = e => dragSwatch(e, sw, ci, row, lvl);
       const info = document.createElement("div"); info.className = "info";
-      const j = stk.slot[lvl], bg = j < 0, top = lvl === S.order.length - 1;
-      const name = bg ? "Background · not printed" : (j === 0 ? `Layer 1 · base` : `Layer ${j + 1}`) + (top && j > 0 ? " · top" : "");
+      const j = stk.slot[lvl], bg = j < 0, top = lvl === S.order.length - 1, fdi = p.faceDown ? faceInfo(p) : null;
+      const name = bg ? "Background · not printed"
+        : fdi ? (j === 0 ? "Colour 1 · face + backing" : `Colour ${j + 1} · face`)
+        : (j === 0 ? `Layer 1 · base` : `Layer ${j + 1}`) + (top && j > 0 ? " · top" : "");
       const st = stats && stats[lvl];
       info.innerHTML = `<b>${name}</b>` + (!bg && S.show[pi] ? ` <span class="dim">· ${escHtml(S.show[pi].name)}</span>` : "") + `<br>` +
         (bg ? `<span class="dim">the image background: not printed</span>`
+            : fdi ? `<span class="dim">face 0–${fdi.D.toFixed(2)} mm${j === 0 ? ` + backing ${fdi.D.toFixed(2)}–${fdi.total.toFixed(2)} mm` : ""}</span>`
             : `<span class="dim">z ${stk.z0[lvl].toFixed(2)}–${stk.z1[lvl].toFixed(2)} mm</span>`) +
         (bg ? "" : `<br><span class="dim">visible ${st ? st.pct.toFixed(1) : "–"}% · ≈${st ? st.grams.toFixed(1) : "–"} g</span>`);
       if (bg) row.classList.add("bgRow");
       const th = document.createElement("div"); th.className = "thick";
       const ti = document.createElement("input"); ti.type = "number"; ti.step = p.layerH;
       ti.min = j === 0 ? p.firstH : p.layerH;
-      ti.value = bg ? "" : stk.thick[lvl].toFixed(2);
-      ti.title = j === 0 ? "Thickness: first layer + whole layers" : "Thickness: whole layers";
-      ti.onchange = () => { S.thick[j] = snapSlot(j, Math.max(parseFloat(ti.min), parseFloat(ti.value) || 0), p); renderLayers(); scheduleProcess("thick", 100); };
-      th.append(ti, Object.assign(document.createElement("span"), { className: "dim", textContent: `mm (${stk.nl[lvl]} layers)` }));
-      if (!bg) info.appendChild(th);
+      ti.value = bg ? "" : fdi ? fdi.t.toFixed(2) : stk.thick[lvl].toFixed(2);
+      ti.title = fdi ? "Backing thickness: whole layers" : j === 0 ? "Thickness: first layer + whole layers" : "Thickness: whole layers";
+      if (fdi) ti.min = p.layerH;
+      ti.onchange = () => {
+        const v = Math.max(parseFloat(ti.min), parseFloat(ti.value) || 0);
+        S.thick[j] = fdi ? snapThick(v, p.layerH) : snapSlot(j, v, p); renderLayers(); scheduleProcess("thick", 100);
+      };
+      th.append(ti, Object.assign(document.createElement("span"), { className: "dim", textContent: fdi ? `mm backing (${fdi.nt} layers)` : `mm (${stk.nl[lvl]} layers)` }));
+      if (!bg && (!fdi || j === 0)) info.appendChild(th);
       const fr = document.createElement("div"); fr.className = "thick";
       const fs = document.createElement("select");
       fs.title = "Filament number in Bambu Studio (= AMS slot order after 'Sync filaments from AMS')";
@@ -1544,7 +1589,7 @@ if (typeof module !== "undefined") module.exports = Core;
   // ---------- processing pipeline ----------
   let timer = null, dirtyA = true;
   function scheduleProcess(reason, delay = 200) {
-    if (["crop", "palette", "plate", "res", "bias"].includes(reason)) dirtyA = true;
+    if (["crop", "palette", "plate", "res", "bias", "edit"].includes(reason)) dirtyA = true;
     clearTimeout(timer);
     timer = setTimeout(() => { try { processAll(reason); } catch (e) { console.error(e); status("Processing error: " + e.message, "err"); } }, delay);
   }
@@ -1567,12 +1612,175 @@ if (typeof module !== "undefined") module.exports = Core;
     return { rgba: x.getImageData(0, 0, g.iw, g.ih).data, g };
   }
 
+  // ---------- brush edits ----------
+  // grid (inner) pixel -> source pixel: same transform rasterizeInner draws with
+  function gridToSrc(p, g) {
+    const f = S.frame, k = g.iw / f.w, sc = S.scale * k;
+    return { dx: (S.ox - f.x) * k, dy: (S.oy - f.y) * k, sc };
+  }
+  function applyEdits(L, p, g) {
+    if (!S.edit || !S.src) return;
+    const { dx, dy, sc } = gridToSrc(p, g), sw = S.src.width, sh = S.src.height, E = S.edit, np = S.palette.length;
+    const colX = new Int32Array(g.iw);
+    for (let x = 0; x < g.iw; x++) colX[x] = Math.floor((x + 0.5 - dx) / sc);
+    for (let y = 0; y < g.ih; y++) {
+      const sy = Math.floor((y + 0.5 - dy) / sc);
+      if (sy < 0 || sy >= sh) continue;
+      const row = sy * sw, o = y * g.iw;
+      for (let x = 0; x < g.iw; x++) {
+        const sx = colX[x]; if (sx < 0 || sx >= sw) continue;
+        const v = E[row + sx]; if (v && v <= np) L[o + x] = v - 1;
+      }
+    }
+  }
+  function remapEdits() {
+    if (!S.edit || !S.editPal || !S.editPal.length) return;
+    const t = new Uint8Array(256);
+    S.editPal.forEach((c, i) => {
+      let best = 0, bd = Infinity;
+      S.palette.forEach((q, j) => { const d = colDist(c, q); if (d < bd) { bd = d; best = j; } });
+      t[i + 1] = best + 1;
+    });
+    const E = S.edit; for (let i = 0; i < E.length; i++) if (E[i]) E[i] = t[E[i]];
+    S.editPal = S.palette.map(c => c.slice());
+    S.undo = []; S.redo = []; updateBrushUI();
+  }
+  function rotateEdits(dir) {
+    if (!S.edit) return;
+    const W = S.src.width, H = S.src.height;   // size BEFORE rotating
+    const o = new Uint8Array(W * H), E = S.edit;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const v = E[y * W + x]; if (!v) continue;
+      if (dir > 0) o[x * H + (H - 1 - y)] = v; else o[(W - 1 - x) * H + y] = v;
+    }
+    S.edit = o; S.undo = []; S.redo = []; updateBrushUI();
+  }
+  function resetEdits() { S.edit = null; S.editPal = null; S.undo = []; S.redo = []; updateBrushUI(); }
+  function applyHist(rec, back) {
+    const E = S.edit, v = back ? rec.old : rec.nu;
+    for (let i = 0; i < rec.idx.length; i++) E[rec.idx[i]] = v[i];
+    scheduleProcess("edit", 0);
+  }
+  function undoEdit() { const r = S.undo.pop(); if (!r) return; applyHist(r, true); S.redo.push(r); updateBrushUI(); status("Brush edit undone."); }
+  function redoEdit() { const r = S.redo.pop(); if (!r) return; applyHist(r, false); S.undo.push(r); updateBrushUI(); status("Brush edit redone."); }
+  function clearEdits() {
+    if (!S.edit) return;
+    const idx = [], old = [];
+    for (let i = 0; i < S.edit.length; i++) if (S.edit[i]) { idx.push(i); old.push(S.edit[i]); }
+    if (!idx.length) return;
+    const rec = { idx: Int32Array.from(idx), old: Uint8Array.from(old), nu: new Uint8Array(idx.length) };
+    applyHist(rec, false); S.undo.push(rec); S.redo = []; updateBrushUI(); status("All brush edits removed (Undo brings them back).");
+  }
+  function updateBrushUI() {
+    $("btnUndo").disabled = !S.undo.length; $("btnRedo").disabled = !S.redo.length;
+    let any = false; if (S.edit) for (let i = 0; i < S.edit.length; i++) if (S.edit[i]) { any = true; break; }
+    $("btnClearEdits").disabled = !any;
+    const sel = $("brushCol"), cur = S.brushPi;
+    sel.innerHTML = "";
+    for (let lvl = S.order.length - 1; lvl >= 0; lvl--) {
+      const pi = S.order[lvl];
+      const j = lvl - (params().cut ? 1 : 0);
+      sel.appendChild(Object.assign(document.createElement("option"), { value: pi, textContent: `■ ${j < 0 ? "Background" : (params().faceDown ? "Colour " : "Layer ") + (j + 1)} · ${dispHex(pi)}` }));
+    }
+    sel.appendChild(Object.assign(document.createElement("option"), { value: -1, textContent: "Erase (automatic)" }));
+    sel.value = String(S.order.includes(cur) || cur === -1 ? cur : (S.order[S.order.length - 1] ?? -1));
+    S.brushPi = parseInt(sel.value, 10);
+    for (const o of sel.options) { const v = parseInt(o.value, 10); if (v >= 0) o.style.color = dispHex(v); }
+  }
+
+  // painting on the preview
+  const pvCanvas = $("previewCanvas"), brushCanvas = $("brushCanvas"), bctx = brushCanvas.getContext("2d");
+  let stroke = null, lastPtr = null;
+  function prevToGrid(ev) {
+    const r = pvCanvas.getBoundingClientRect(), d = window.devicePixelRatio || 1, v = S.pv;
+    if (!v) return null;
+    return { gx: ((ev.clientX - r.left) * d - v.x) / v.s, gy: ((ev.clientY - r.top) * d - v.y) / v.s, cx: ev.clientX - r.left, cy: ev.clientY - r.top };
+  }
+  function brushRadii() {
+    const p = S.result.p, g = gridDims(p), { sc } = gridToSrc(p, g), d = window.devicePixelRatio || 1;
+    const rG = Math.max(0.1, num("brushSize")) / 2 * p.res;          // grid px
+    return { rG, rS: rG / sc, rScr: rG * S.pv.s / d, g, p };
+  }
+  function drawBrushCursor(pt, dab) {
+    resizeCanvas(brushCanvas);
+    const d = window.devicePixelRatio || 1;
+    if (!dab) bctx.clearRect(0, 0, brushCanvas.width, brushCanvas.height);
+    if (!pt || !S.brushing || !S.result) return;
+    const { rScr } = brushRadii(), col = S.brushPi >= 0 ? dispHex(S.brushPi) : "#ffffff";
+    bctx.save(); bctx.scale(d, d);
+    if (dab) {
+      bctx.fillStyle = S.brushPi >= 0 ? col : "rgba(255,255,255,0.35)";
+      bctx.beginPath(); bctx.arc(pt.cx, pt.cy, rScr, 0, 7); bctx.fill();
+    } else {
+      bctx.lineWidth = 2; bctx.strokeStyle = "#000"; bctx.beginPath(); bctx.arc(pt.cx, pt.cy, rScr, 0, 7); bctx.stroke();
+      bctx.lineWidth = 1; bctx.strokeStyle = col; bctx.setLineDash(S.brushPi >= 0 ? [] : [4, 3]); bctx.stroke();
+    }
+    bctx.restore();
+  }
+  function stampAt(pt) {
+    const { rS, g } = brushRadii(), p = S.result.p, { dx, dy, sc } = gridToSrc(p, g);
+    const sx = (pt.gx - g.b - dx) / sc, sy = (pt.gy - g.b - dy) / sc;
+    const sw = S.src.width, sh = S.src.height, E = S.edit, val = S.brushPi + 1, r2 = rS * rS;
+    const x0 = Math.max(0, Math.floor(sx - rS)), x1 = Math.min(sw - 1, Math.ceil(sx + rS));
+    const y0 = Math.max(0, Math.floor(sy - rS)), y1 = Math.min(sh - 1, Math.ceil(sy + rS));
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+      const ddx = x + 0.5 - sx, ddy = y + 0.5 - sy; if (ddx * ddx + ddy * ddy > r2) continue;
+      const i = y * sw + x; if (E[i] === val) continue;
+      if (!stroke.old.has(i)) stroke.old.set(i, E[i]);
+      E[i] = val;
+    }
+  }
+  function strokeTo(pt) {
+    const { rG } = brushRadii();
+    const a = stroke.last, dist = Math.hypot(pt.gx - a.gx, pt.gy - a.gy), steps = Math.max(1, Math.ceil(dist / Math.max(0.5, rG / 2)));
+    for (let s = 1; s <= steps; s++) {
+      const t = s / steps;
+      const q = { gx: a.gx + (pt.gx - a.gx) * t, gy: a.gy + (pt.gy - a.gy) * t, cx: a.cx + (pt.cx - a.cx) * t, cy: a.cy + (pt.cy - a.cy) * t };
+      stampAt(q); drawBrushCursor(q, true);
+    }
+    stroke.last = pt;
+  }
+  pvCanvas.addEventListener("pointerdown", e => {
+    if (!S.brushing || !S.result || !S.src || e.button !== 0) return;
+    e.preventDefault();
+    try { pvCanvas.setPointerCapture(e.pointerId); } catch { }
+    if (!S.edit) { S.edit = new Uint8Array(S.src.width * S.src.height); }
+    S.editPal = S.palette.map(c => c.slice());
+    const pt = prevToGrid(e); if (!pt) return;
+    stroke = { old: new Map(), last: pt };
+    stampAt(pt); drawBrushCursor(pt, true);
+  });
+  pvCanvas.addEventListener("pointermove", e => {
+    if (!S.brushing) return;
+    const pt = prevToGrid(e); lastPtr = pt;
+    if (stroke && pt) strokeTo(pt); else drawBrushCursor(pt, false);
+  });
+  const endStroke = () => {
+    if (!stroke) return;
+    const idx = Int32Array.from(stroke.old.keys()), old = Uint8Array.from(stroke.old.values());
+    const nu = new Uint8Array(idx.length).fill(S.brushPi + 1);
+    stroke = null;
+    if (idx.length) { S.undo.push({ idx, old, nu }); S.redo = []; if (S.undo.length > 200) S.undo.shift(); }
+    updateBrushUI(); scheduleProcess("edit", 0);
+  };
+  pvCanvas.addEventListener("pointerup", endStroke);
+  pvCanvas.addEventListener("pointercancel", endStroke);
+  pvCanvas.addEventListener("pointerleave", () => { if (!stroke) drawBrushCursor(null, false); });
+  function setBrushing(on) {
+    S.brushing = on && !!S.result;
+    $("btnBrush").classList.toggle("active", S.brushing);
+    $("prevWrap").classList.toggle("brushing", S.brushing);
+    drawBrushCursor(lastPtr, false);
+    if (S.brushing) status("Brush: paint on the preview. [ ] = size, Ctrl+Z / Ctrl+Y = undo / redo, Esc or B = stop.");
+  }
+
   function processAll(reason) {
     if (!S.src) return;
     const p = params(), t0 = performance.now();
     if (S.palette.length !== p.n || reason === "auto") {
       const { rgba } = rasterizeInner(p);
       S.palette = Core.kmeans(rgba, p.n);
+      remapEdits();
       S.order = S.palette.map((_, i) => i);   // most frequent colour = base
       S.fil = [1, 2, 3, 4, 5]; S.bias = [0, 0, 0, 0, 0]; S.stats = null; S.show = [];
       S.needSuggest = true;
@@ -1582,6 +1790,7 @@ if (typeof module !== "undefined") module.exports = Core;
     if (dirtyA || !S.labels) {
       const r = rasterizeInner(p); g = r.g;
       S.labels = Core.assignLabels(r.rgba, S.palette, S.bias);
+      applyEdits(S.labels, p, g);
       S.innerW = g.iw; S.innerH = g.ih;
       if (S.needSuggest) { S.order = Core.suggestOrder(S.labels, g.iw, g.ih, p.n); S.fil = [1, 2, 3, 4, 5]; S.needSuggest = false; }
       dirtyA = false;
@@ -1616,14 +1825,32 @@ if (typeof module !== "undefined") module.exports = Core;
       for (let k = 0; k < n; k++) if (masks[k][i]) { cov[k]++; top = k; }
       if (top >= 0) { vis[top]++; inside++; }
     }
+    if (p.faceDown) {
+      // visible colour regions (what the face shows), one field each; the backing is the plate / the silhouette
+      const fi = faceInfo(p), top = new Int8Array(w * h).fill(-1);
+      for (let i = 0; i < w * h; i++) for (let k = 0; k < n; k++) if (masks[k][i]) top[i] = k;
+      const ff = [];
+      for (let k = 0; k < n; k++) {
+        if (k < p.lo) { ff.push(null); continue; }
+        const V = new Uint8Array(w * h); for (let i = 0; i < w * h; i++) V[i] = top[i] === k ? 1 : 0;
+        ff.push(Core.blur(V, w, h, sigma));
+      }
+      S.result.fd = { fields: ff, ...fi };
+      for (let k = 0; k < n; k++) {
+        const g = k < p.lo ? 0 : vis[k] * px2 * fi.D + (k === p.lo ? inside * px2 * fi.t : 0);
+        stats.push({ pct: inside ? 100 * vis[k] / inside : 0, grams: g / 1000 * DENSITY, printed: k >= p.lo });
+      }
+    } else
     for (let k = 0; k < n; k++) stats.push({ pct: inside ? 100 * vis[k] / inside : 0, grams: cov[k] * px2 * thick[k] / 1000 * DENSITY, printed: k >= p.lo });
     S.stats = stats;
     renderLayers(stats);
+    updateBrushUI(); if (!stroke) drawBrushCursor(lastPtr, false);
     drawPreview();
-    const total = st.total, np = n - p.lo;
+    const np = n - p.lo, fdi = p.faceDown ? faceInfo(p) : null, total = fdi ? fdi.total : st.total;
     $("summary").textContent =
       `Size: ${p.W} × ${p.H} × ${total.toFixed(2)} mm${p.cut ? " (cut-out: actual outline is smaller)" : ""}\n` +
-      `Printed colours: ${np} · filament changes: ${np - 1}\n` +
+      (fdi ? `Face-down: ${np} colours in the first ${fdi.nD} layers · ≈${(np - 1) * fdi.nD} filament changes\n`
+           : `Printed colours: ${np} · filament changes: ${np - 1}\n`) +
       `Filament ≈ ${stats.reduce((a, s) => a + s.grams, 0).toFixed(1)} g (PLA)`;
     $("btnExport3mf").disabled = false; $("btnExportStl").disabled = false;
     $("previewInfo").textContent = `${w}×${h} px · ${(performance.now() - t0).toFixed(0)} ms`;
@@ -1643,7 +1870,7 @@ if (typeof module !== "undefined") module.exports = Core;
       let lvl = !p.cut && masks[0][i] ? 0 : -1;          // highest level present = what you see from above
       for (let k = 1; k < n; k++) if (fields[k][i] > 0.5) lvl = k;
       if (lvl < 0) { H[i] = -1; continue; }
-      H[i] = st.z1[lvl]; D[i * 4 + 3] = lvl; // temp store level in alpha
+      H[i] = p.faceDown ? 1 : st.z1[lvl]; D[i * 4 + 3] = lvl; // temp store level in alpha
     }
     const shade = $("chkShade").checked, lx = -0.55, ly = -0.65, lz = 0.52, zs = p.res * 1.6;
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
@@ -1676,15 +1903,36 @@ if (typeof module !== "undefined") module.exports = Core;
     const m = 20 * (window.devicePixelRatio || 1);
     const s = Math.min((prevCanvas.width - 2 * m) / prevImg.width, (prevCanvas.height - 2 * m) / prevImg.height);
     const dw = prevImg.width * s, dh = prevImg.height * s;
+    S.pv = { x: (prevCanvas.width - dw) / 2, y: (prevCanvas.height - dh) / 2, s };
     c.imageSmoothingQuality = "high";
     c.drawImage(prevImg, (prevCanvas.width - dw) / 2, (prevCanvas.height - dh) / 2, dw, dh);
   }
   $("chkShade").onchange = drawPreview;
 
   // ---------- export ----------
+  function mirrorX(mesh) {                 // face-down prints are read from below: mirror, keep the winding outward
+    const pos = mesh.pos.slice(), idx = mesh.idx.slice();
+    for (let i = 0; i < pos.length; i += 3) pos[i] = -pos[i];
+    for (let i = 0; i < idx.length; i += 3) { const t = idx[i + 1]; idx[i + 1] = idx[i + 2]; idx[i + 2] = t; }
+    return { ...mesh, pos, idx };
+  }
   function buildMeshes() {
     const r = S.result, p = r.p, n = p.n;
     const parts = [];
+    if (p.faceDown) {
+      const fd = r.fd;
+      for (let k = p.lo; k < n; k++) {
+        const groups = Core.fieldToGroups(fd.fields[k], r.w, r.h, p.W, p.H, p.tol);
+        if (!groups.length) continue;
+        const col = dispHex(S.order[k]);
+        parts.push({ name: `C${k + 1 - p.lo} face F${S.fil[k]} ${col}`, mesh: mirrorX(Core.extrude(groups, 0, fd.D)), extruder: S.fil[k], col });
+      }
+      const back = p.cut ? Core.fieldToGroups(r.fields[p.lo], r.w, r.h, p.W, p.H, p.tol)
+                         : [{ outer: Core.roundedRectLoop(p.W, p.H, p.cornerR), holes: [] }];
+      const col = dispHex(S.order[p.lo]);
+      parts.push({ name: `Backing F${S.fil[p.lo]} ${col}`, mesh: mirrorX(Core.extrude(back, fd.D, fd.D + fd.t)), extruder: S.fil[p.lo], col });
+      return parts;
+    }
     for (let k = p.lo; k < n; k++) {
       const z0 = r.st.z0[k], z1 = r.st.z1[k];
       const groups = k === 0
@@ -1730,6 +1978,23 @@ if (typeof module !== "undefined") module.exports = Core;
   // ---------- control wiring ----------
   $("btnAutoPalette").onclick = () => scheduleProcess("auto", 0);
   $("btnMatchFil").onclick = matchFilaments;
+  $("btnBrush").onclick = () => setBrushing(!S.brushing);
+  $("brushCol").onchange = () => { S.brushPi = parseInt($("brushCol").value, 10); drawBrushCursor(lastPtr, false); };
+  $("brushSize").addEventListener("input", () => drawBrushCursor(lastPtr, false));
+  $("btnUndo").onclick = undoEdit; $("btnRedo").onclick = redoEdit; $("btnClearEdits").onclick = clearEdits;
+  updateBrushUI();
+  document.addEventListener("keydown", e => {
+    const tag = (e.target.tagName || "").toLowerCase();
+    if (tag === "input" || tag === "select" || tag === "textarea") return;
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && !e.shiftKey) { e.preventDefault(); undoEdit(); }
+    else if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === "y" || (e.key.toLowerCase() === "z" && e.shiftKey))) { e.preventDefault(); redoEdit(); }
+    else if (e.key === "b" || e.key === "B") setBrushing(!S.brushing);
+    else if (e.key === "Escape" && S.brushing) setBrushing(false);
+    else if (S.brushing && (e.key === "[" || e.key === "]")) {
+      const v = Math.max(0.2, Math.min(40, num("brushSize") * (e.key === "]" ? 1.25 : 0.8)));
+      $("brushSize").value = v.toFixed(1); drawBrushCursor(lastPtr, false);
+    }
+  });
   $("btnSuggest").onclick = () => {
     if (!S.labels) return;
     applyOrder(Core.suggestOrder(S.labels, S.innerW, S.innerH, S.palette.length));
@@ -1745,6 +2010,17 @@ if (typeof module !== "undefined") module.exports = Core;
     drawCrop(); renderLayers(); scheduleProcess("plate", 0);
   }
   $("background").addEventListener("change", backgroundChanged);
+  function modeChanged() {
+    const down = $("printMode").value === "down";
+    $("rowFaceD").style.display = down ? "" : "none";
+    for (const id of ["borderLevel", "ucDepth", "ucMin"]) $(id).closest(".row").style.opacity = down || ($(id) === $("borderLevel") && $("background").value === "none") ? 0.45 : 1;
+    $("chkUndercut").disabled = down; $("chkUndercut").closest("label").style.opacity = down ? 0.45 : 1;
+    $("borderLevel").disabled = down || $("background").value === "none";
+    renderLayers(); scheduleProcess("thick", 0);
+  }
+  $("printMode").addEventListener("change", modeChanged);
+  $("faceDepth").addEventListener("change", () => { renderLayers(); scheduleProcess("thick", 50); });
+  $("rowFaceD").style.display = "none";
   $("btnFilAdd").onclick = () => { FIL.push({ name: "New filament", hex: "#808080", fil: 0 }); saveFil(); renderFilList(); };
   $("btnFilReset").onclick = () => { FIL = FIL_DEFAULT.map(f => ({ ...f })); saveFil(); renderFilList(); };
   renderFilList();

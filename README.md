@@ -1,6 +1,6 @@
 # Solid Color 3D Print
 
-Current version: **v001.6** — `solid-color-3dprint-v001_6.html`
+Current version: **v001.7** — `solid-color-3dprint-v001_7.html`
 
 **Use it online:** <https://droogia.github.io/solid-color-3dprint/> (`index.html` opens the
 current version), or download the HTML file and open it locally.
@@ -46,6 +46,10 @@ so very little filament is wasted on purging.
    *My filaments* is your own list of spools (colour, name, optional Studio filament number,
    which then also sets “print with”); it's saved in the browser.
 6. Check the **Preview**. It shows what will actually be printed, after clean-up.
+   To fix the colour map by hand, use the **✎ Brush** (or press B): pick a colour (or *Erase*
+   to go back to the automatic colours) and paint on the preview. Size in mm, `[` `]` change it,
+   Ctrl+Z / Ctrl+Y undo / redo, *Clear edits* removes them all. Edits are stored on the image
+   itself, so they survive re-framing, resizing, rotating and a new colour detection.
 7. **Export 3MF**, or *Export STLs (zip)* as a fallback.
 
 ### Bambu Studio
@@ -78,6 +82,8 @@ through, while black hides anything underneath even at 2–3 layers.
 | Nozzle | 0.2 / 0.4 / 0.6 / 0.8 mm: sets the available layer heights and the min feature / gap widths |
 | Layer height | use the same layer height in Bambu Studio |
 | First layer | Studio's *Initial layer height*. The base is rounded to first layer + whole layers and every other layer to whole layers, so each colour change falls on a real layer boundary |
+| Print | *face-up*: stacked relief (described above), filament changes = colours − 1. *face-down*: the picture is printed flat on the build plate, **mirrored**, with all colours in the first *Face depth* mm and a one-colour backing (the bottom colour of the list) on top. The face gets the plate's finish and has no coloured walls; it needs about (colours − 1) × face layers filament changes. In face-down the base row's thickness is the backing thickness; frame raising and undercut don't apply |
+| Face depth | face-down only: thickness of the coloured face (first layer + whole layers); 0.6 mm hides what's behind for most colours, very light ones may need 0.8 |
 | Background | *plate*: the bottom colour is a full plate (with corner radius and frame). *cut-out*: the bottom colour of the list is the image background and is **not printed**; the print is the shape of the other colours, and the first printed colour becomes the base. 2 colours + cut-out = a one-colour shape |
 | Undercut hidden layers | optional: pulls back the hidden part of each lower layer from the walls by *Undercut* mm, so the colour above overhangs slightly and hides the coloured stripes of the layers below it (mostly seen from above; the deeper the stack, the less it hides). Lines narrower than 2 × undercut + *Min support width* keep their full support |
 | Resolution | internal raster in px/mm (8 is plenty for a 0.4 mm nozzle) |
@@ -104,6 +110,8 @@ through, while black hides anything underneath even at 2–3 layers.
 * The earcut triangulation is a port of [mapbox/earcut](https://github.com/mapbox/earcut) (ISC licence).
 
 ## Version history
+
+* **v001.7** (2026-12-01): brush editing of the colour map (paint / erase, size, undo / redo, clear); face-down print mode (flat mirrored face on the plate + backing); outline detection ignores anti-aliasing fringes.
 
 * **v001.6** (2026-12-01): first layer height (colour changes on real layer boundaries); suggested order (outline colour right above the base), also applied on detection; background *cut-out* (not printed) for shapes without a plate, including one-colour prints; up to 5 colours; optional undercut of hidden layers.
 
