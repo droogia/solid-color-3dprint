@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Solid Color 3D Print v001.8</title>
+<title>Solid Color 3D Print v001.9</title>
 <style>
   :root {
     --bg: #000;
@@ -105,7 +105,7 @@
 </head>
 <body>
 <header>
-  <h1>SOLID COLOR 3D PRINT</h1><span class="ver">v001.8</span>
+  <h1>SOLID COLOR 3D PRINT</h1><span class="ver">v001.9</span>
   <span class="hint">image → stacked colour relief → 3MF for Bambu Studio</span>
 </header>
 
@@ -202,11 +202,11 @@ Face-down: printed flat on the build plate (mirrored), all colours in the first 
     <h2>1 · Image &amp; crop</h2>
     <div class="canvasWrap" id="cropWrap">
       <canvas id="cropCanvas"></canvas>
-      <div id="dropHint">Drop an image here<br>(or click Open…, or paste with Ctrl+V)<br><br>Wheel = zoom · drag = move</div>
+      <div id="dropHint">Drop an image or SVG here<br>(or click Open…, or paste with Ctrl+V)<br><br>Wheel = zoom · drag = move</div>
     </div>
     <div class="paneBar">
       <button id="btnOpen">Open…</button>
-      <input type="file" id="fileInput" accept="image/*" hidden>
+      <input type="file" id="fileInput" accept="image/*,.svg" hidden>
       <button id="btnFit" title="Whole image inside the frame">Fit</button>
       <button id="btnFill" title="Frame completely covered by the image">Fill</button>
       <button id="btnRotL" title="Rotate 90° left">⟲</button>
@@ -1209,6 +1209,8 @@ if (typeof module !== "undefined") module.exports = Core;
     bias: [0, 0, 0, 0, 0],   // threshold per palette colour: + grows that colour, − shrinks it
     show: [],             // per palette colour: chosen filament {hex, name} (null = show the image colour)
     needSuggest: false,   // apply the suggested order once the labels exist
+    key: null,            // [r,g,b] that transparent pixels are rendered as (null = image has no transparency)
+    flat: null,           // exact colours of a flat-colour image (SVG, logo), used instead of k-means
     edit: null,           // brush edits on the source image: Uint8Array(src w*h), 0 = automatic, v = palette index + 1
     editPal: null,        // palette the edit values refer to (used to remap them after a new detection)
     undo: [], redo: [],   // brush history: {idx: Int32Array, old: Uint8Array, nu: Uint8Array}
@@ -1342,7 +1344,9 @@ if (typeof module !== "undefined") module.exports = Core;
     for (let i = 0; i < D.length; i += 4) { D[i] = 255 - D[i]; D[i + 1] = 255 - D[i + 1]; D[i + 2] = 255 - D[i + 2]; }
     x.putImageData(im, 0, 0);
     S.negative = !S.negative; $("btnNeg").classList.toggle("active", S.negative);
-    S.palette = [];                      // colours changed: detect them again
+    analyseSource();                     // colours changed: detect them again
+    if (S.flat) { $("nColors").value = String(S.flat.length); renderBorderLevels(); }
+    S.palette = [];
     drawCrop(); scheduleProcess("crop", 0);
   }
 
@@ -1385,19 +1389,92 @@ if (typeof module !== "undefined") module.exports = Core;
   }
 
   // ---------- loading ----------
+  // ---------- loading ----------
+  function isKey(pi) { const c = S.palette[pi]; return !!(S.key && c && colDist(c, S.key) < 300); }
+  // sample the source: transparency (→ pick a key colour far from the image's colours) and, for
+  // flat-colour images, their exact colours
+  function analyseSource() {
+    const c = S.src, W = c.width, H = c.height;
+    const D = c.getContext("2d", { willReadFrequently: true }).getImageData(0, 0, W, H).data;
+    const step = Math.max(1, Math.floor(Math.sqrt(W * H / 1.5e6)));     // ≤ ~1.5 M samples, exact pixels (no resampling)
+    let total = 0, transp = 0;
+    const counts = new Map();
+    for (let y = 0; y < H; y += step) for (let x = 0; x < W; x += step) {
+      const i = (y * W + x) * 4; total++;
+      if (D[i + 3] < 128) { transp++; continue; }
+      if (D[i + 3] < 250) continue;                                      // half-transparent edge pixels
+      const k = (D[i] << 16) | (D[i + 1] << 8) | D[i + 2];
+      counts.set(k, (counts.get(k) || 0) + 1);
+    }
+    const cols = [...counts.entries()].sort((a, b) => b[1] - a[1]);
+    // key colour: the candidate farthest from the 64 most common colours
+    S.key = null;
+    if (transp > total * 0.005) {
+      const top = cols.slice(0, 64).map(([k]) => [k >> 16, (k >> 8) & 255, k & 255]);
+      const cand = [[255, 0, 255], [0, 255, 255], [0, 255, 0], [255, 255, 0], [128, 0, 255], [255, 128, 0], [0, 128, 255], [255, 0, 128]];
+      let best = cand[0], bd = -1;
+      for (const q of cand) { const d = Math.min(...top.map(t => colDist(q, t)), Infinity); if (d > bd) { bd = d; best = q; } }
+      S.key = best;
+    }
+    // flat image: a few exact colours (≥ 0.3 % each) cover ≥ 95 % of the pixels
+    S.flat = null;
+    const opaque = total - transp, picked = [];
+    let covered = transp;
+    for (const [k, nPx] of cols) { if (nPx < opaque * 0.003 || picked.length > 5) break; picked.push([k >> 16, (k >> 8) & 255, k & 255]); covered += nPx; }
+    const nFlat = picked.length + (S.key ? 1 : 0);
+    if (picked.length && picked.length <= 5 && covered >= total * 0.95 && nFlat >= 2 && nFlat <= 5) S.flat = S.key ? [...picked, S.key.slice()] : picked;
+  }
+  function setSource(c, name, what) {
+    S.src = c; S.srcName = name;
+    S.palette = []; S.order = []; S.stats = null; resetEdits();
+    S.negative = false; $("btnNeg").classList.remove("active");
+    analyseSource();
+    if (S.flat) { $("nColors").value = String(S.flat.length); renderBorderLevels(); }
+    drawCrop(); fitImage(true);
+    status(`Loaded ${what} (${c.width}×${c.height})` +
+      (S.flat ? ` · flat colours: ${S.flat.length}${S.key ? " incl. transparent" : ""}, used exactly.` : S.key ? " · transparent areas are a colour of their own." : "."));
+  }
+  // SVG: render at high resolution (long side ≈ 4000 px) so edges stay sharp when zooming
+  function loadSvgText(text, name) {
+    let doc;
+    try { doc = new DOMParser().parseFromString(text, "image/svg+xml"); } catch { }
+    const root = doc && doc.documentElement;
+    if (!root || root.nodeName.toLowerCase() !== "svg" || doc.querySelector("parsererror")) { status("That SVG could not be read.", "err"); return; }
+    // SVG lengths -> user units (CSS px), as the browser does when there is no viewBox
+    const UNIT = { mm: 96 / 25.4, cm: 96 / 2.54, in: 96, pt: 96 / 72, pc: 16, px: 1, "": 1 };
+    const num = v => { const m = /^\s*([\d.]+)\s*(mm|cm|in|pt|pc|px)?\s*$/i.exec(v || ""); return m ? parseFloat(m[1]) * UNIT[(m[2] || "").toLowerCase()] : 0; };
+    let vw = 0, vh = 0;
+    const vb = (root.getAttribute("viewBox") || "").trim().split(/[\s,]+/).map(Number);
+    if (vb.length === 4 && vb[2] > 0 && vb[3] > 0) { vw = vb[2]; vh = vb[3]; }
+    else { vw = num(root.getAttribute("width")); vh = num(root.getAttribute("height")); }
+    if (!(vw > 0 && vh > 0)) { vw = 1000; vh = 1000; }
+    if (!root.getAttribute("viewBox")) root.setAttribute("viewBox", `0 0 ${vw} ${vh}`);
+    const k = 4000 / Math.max(vw, vh), W = Math.max(1, Math.round(vw * k)), H = Math.max(1, Math.round(vh * k));
+    root.setAttribute("width", W); root.setAttribute("height", H);
+    root.setAttribute("preserveAspectRatio", "xMidYMid meet");
+    const blob = new Blob([new XMLSerializer().serializeToString(root)], { type: "image/svg+xml" });
+    const url = URL.createObjectURL(blob), img = new Image();
+    img.onload = () => {
+      const c = document.createElement("canvas"); c.width = W; c.height = H;
+      c.getContext("2d", { willReadFrequently: true }).drawImage(img, 0, 0, W, H);
+      URL.revokeObjectURL(url);
+      setSource(c, name, `SVG ${name}`);
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); status("The browser could not render that SVG (external images or fonts are not supported).", "err"); };
+    img.src = url;
+  }
   function loadFile(file) {
-    if (!file || !file.type.startsWith("image/")) { status("That is not an image file.", "err"); return; }
+    if (!file) return;
+    const name = (file.name || "image").replace(/\.[^.]+$/, "");
+    if (file.type === "image/svg+xml" || /\.svg$/i.test(file.name || "")) { file.text().then(t => loadSvgText(t, name)); return; }
+    if (!file.type.startsWith("image/")) { status("That is not an image or SVG file.", "err"); return; }
     const url = URL.createObjectURL(file), img = new Image();
     img.onload = () => {
       const c = document.createElement("canvas");
       c.width = img.naturalWidth; c.height = img.naturalHeight;
       c.getContext("2d", { willReadFrequently: true }).drawImage(img, 0, 0);
       URL.revokeObjectURL(url);
-      S.src = c; S.srcName = (file.name || "image").replace(/\.[^.]+$/, "");
-      S.palette = []; S.order = []; S.stats = null; resetEdits();
-      S.negative = false; $("btnNeg").classList.remove("active");
-      drawCrop(); fitImage(true);
-      status(`Loaded ${file.name || "pasted image"} (${c.width}×${c.height}).`);
+      setSource(c, name, file.name || "pasted image");
     };
     img.onerror = () => status("Could not decode that image.", "err");
     img.src = url;
@@ -1409,7 +1486,11 @@ if (typeof module !== "undefined") module.exports = Core;
   document.addEventListener("dragover", e => e.preventDefault());
   document.addEventListener("drop", e => { e.preventDefault(); const f = e.dataTransfer && e.dataTransfer.files[0]; if (f) loadFile(f); });
   document.addEventListener("paste", e => {
+    const tag = (e.target.tagName || "").toLowerCase();
+    if (tag === "input" || tag === "textarea") return;
     for (const it of e.clipboardData.items) if (it.type.startsWith("image/")) { loadFile(it.getAsFile()); return; }
+    const t = e.clipboardData.getData("text/plain") || "";
+    if (/<svg[\s>]/i.test(t)) loadSvgText(t.slice(t.search(/<svg[\s>]/i)), "pasted-svg");
   });
   $("btnOpen").onclick = () => $("fileInput").click();
   $("fileInput").onchange = e => { if (e.target.files[0]) loadFile(e.target.files[0]); e.target.value = ""; };
@@ -1444,6 +1525,7 @@ if (typeof module !== "undefined") module.exports = Core;
       const sw = document.createElement("div"); sw.className = "swatch"; sw.style.background = dispHex(pi);
       sw.title = "Click: choose the filament · drag onto another layer: move this colour there\n(bottom strip = colour detected in the image)";
       const strip = document.createElement("div"); strip.className = "imgc"; strip.style.background = hex(col);
+      if (isKey(pi)) strip.style.background = "repeating-conic-gradient(#bbb 0 25%, #fff 0 50%) 0 0 / 8px 8px";
       sw.append(ci, strip);
       ci.oninput = () => { S.palette[pi] = unhex(ci.value); strip.style.background = ci.value; if (!S.show[pi]) sw.style.background = ci.value; scheduleProcess("palette", 300); };
       sw.onpointerdown = e => dragSwatch(e, sw, ci, row, lvl);
@@ -1453,7 +1535,8 @@ if (typeof module !== "undefined") module.exports = Core;
         : fdi ? (j === 0 ? "Colour 1 · face + backing" : `Colour ${j + 1} · face`)
         : (j === 0 ? `Layer 1 · base` : `Layer ${j + 1}`) + (top && j > 0 ? " · top" : "");
       const st = stats && stats[lvl];
-      info.innerHTML = `<b>${name}</b>` + (!bg && S.show[pi] ? ` <span class="dim">· ${escHtml(S.show[pi].name)}</span>` : "") + `<br>` +
+      const tName = isKey(pi) ? " · transparent" : "";
+      info.innerHTML = `<b>${name}${bg ? "" : tName}</b>` + (!bg && S.show[pi] && !isKey(pi) ? ` <span class="dim">· ${escHtml(S.show[pi].name)}</span>` : "") + `<br>` +
         (bg ? `<span class="dim">the image background: not printed</span>`
             : fdi ? `<span class="dim">face 0–${fdi.D.toFixed(2)} mm${j === 0 ? ` + backing ${fdi.D.toFixed(2)}–${fdi.total.toFixed(2)} mm` : ""}</span>`
             : p.columns && j > 0 ? `<span class="dim">column ${stk.z1[p.lo].toFixed(2)}–${stk.z1[lvl].toFixed(2)} mm</span>`
@@ -1671,8 +1754,9 @@ if (typeof module !== "undefined") module.exports = Core;
     const f = S.frame, k = g.iw / f.w;
     x.imageSmoothingEnabled = true; x.imageSmoothingQuality = "high";
     const dx = (S.ox - f.x) * k, dy = (S.oy - f.y) * k, dw = S.src.width * S.scale * k, dh = S.src.height * S.scale * k;
-    // transparent pixels of the image count as white; frame areas not covered by the image -> base colour
-    x.fillStyle = "#fff"; x.fillRect(dx, dy, dw, dh);
+    // transparent pixels of the image get the key colour (their own "transparent" colour, or white if
+    // the image has no transparency); frame areas not covered by the image -> base colour
+    x.fillStyle = S.key ? hex(S.key) : "#fff"; x.fillRect(dx, dy, dw, dh);
     x.drawImage(S.src, dx, dy, dw, dh);
     return { rgba: x.getImageData(0, 0, g.iw, g.ih).data, g };
   }
@@ -1919,11 +2003,14 @@ self.onmessage = e => {
     if (!S.src) return;
     const p = params(), t0 = performance.now();
     if (S.palette.length !== p.n || reason === "auto") {
-      const { rgba } = rasterizeInner(p);
-      S.palette = Core.kmeans(rgba, p.n);
+      S.show = [];
+      if (S.flat && S.flat.length === p.n) S.palette = S.flat.map(c => c.slice());
+      else { const { rgba } = rasterizeInner(p); S.palette = Core.kmeans(rgba, p.n); }
       remapEdits();
+      // a transparent background shows as white by default (choose its filament as usual)
+      S.palette.forEach((c, pi) => { if (isKey(pi)) S.show[pi] = { hex: "#ffffff", name: "transparent" }; });
       S.order = S.palette.map((_, i) => i);
-      S.fil = [1, 2, 3, 4, 5]; S.bias = [0, 0, 0, 0, 0]; S.stats = null; S.show = [];
+      S.fil = [1, 2, 3, 4, 5]; S.bias = [0, 0, 0, 0, 0]; S.stats = null;
       S.needSuggest = true;
       dirtyA = true;
     }

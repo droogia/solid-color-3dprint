@@ -1,6 +1,6 @@
 # Solid Color 3D Print
 
-Current version: **v001.8** — `solid-color-3dprint-v001_8.html`
+Current version: **v001.9** — `solid-color-3dprint-v001_9.html`
 
 **Use it online:** <https://droogia.github.io/solid-color-3dprint/> (`index.html` opens the
 current version), or download the HTML file and open it locally.
@@ -25,8 +25,12 @@ so very little filament is wasted on purging.
 
 ## Usage
 
-1. Drop an image on the **Image & crop** pane (or click *Open…*, or paste with Ctrl+V).
-   Transparent pixels count as white.
+1. Drop an image or an **SVG** on the **Image & crop** pane (or click *Open…*, or paste with
+   Ctrl+V; pasting SVG text works too). SVGs are rendered at about 4000 px on the long side.
+   **Flat-colour pictures** (SVGs, logos, flat PNGs: at most 5 colours covering ≥ 95 % of the
+   image) are recognised: their exact colours are used and the number of colours is set
+   automatically. **Transparent areas** are a colour of their own ("transparent", shown as white):
+   the suggested order puts it at the bottom, so with *cut-out* it isn't printed.
 2. Frame the image: mouse wheel = zoom, drag = move. *Fit* / *Fill* / ⟲ ⟳ / *Negative*
    (inverts the image colours) are also there.
    The green rectangle is the printable picture area (plate minus frame).
@@ -119,6 +123,8 @@ the page. The biggest lever left is **Resolution**: 6 px/mm instead of 8 is abou
 still finer than a 0.4 mm nozzle can print.
 
 ## Version history
+
+* **v001.9** (2026-12-01): SVG import (file, drop or pasted text, rendered at high resolution, mm/cm/in/pt sizes understood); exact colours for flat-colour images; transparency is a colour of its own instead of white.
 
 * **v001.8** (2026-12-01): *columns* build mode (single-colour walls); processing split into cached stages with the heavy per-colour work in parallel Web Workers; faster blur; thickness / mode changes no longer recompute the shapes.
 
