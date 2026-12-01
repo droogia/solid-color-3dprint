@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Solid Color 3D Print v001.7</title>
+<title>Solid Color 3D Print v001.8</title>
 <style>
   :root {
     --bg: #000;
@@ -37,6 +37,7 @@
   .paneBar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 10px; border-top: 1px solid var(--fg-dim); min-height: 42px; }
   .paneBar .sp { flex: 1; }
   #brushCanvas { pointer-events: none; }
+  body.busy #previewCanvas { opacity: 0.75; transition: opacity 0.3s 0.15s; }
   #brushCol { width: auto; max-width: 230px; }
   #prevWrap.brushing #previewCanvas { cursor: none; }
   #btnBrush.active { background: var(--fg); color: #000; }
@@ -104,7 +105,7 @@
 </head>
 <body>
 <header>
-  <h1>SOLID COLOR 3D PRINT</h1><span class="ver">v001.7</span>
+  <h1>SOLID COLOR 3D PRINT</h1><span class="ver">v001.8</span>
   <span class="hint">image → stacked colour relief → 3MF for Bambu Studio</span>
 </header>
 
@@ -139,8 +140,10 @@
         <select id="layerH"></select></div>
       <div class="row"><label for="firstH" title="Bambu Studio's 'Initial layer height' (Quality tab). Colour changes are placed on real layer boundaries counted from it.">First layer <span class="unit">mm</span></label>
         <input type="number" id="firstH" value="0.20" min="0.05" max="0.8" step="0.01"></div>
-      <div class="row"><label for="printMode" title="Face-up: stacked relief, few filament changes. Face-down: the picture is printed flat on the build plate (mirrored), all colours in the first layers, one-colour backing on top: smooth face with the plate's finish, no coloured walls, more filament changes.">Print</label>
-        <select id="printMode"><option value="up" selected>face-up</option><option value="down">face-down</option></select></div>
+      <div class="row"><label for="printMode" title="Stacked: relief where each layer also covers the areas of the layers above it; filament changes = colours − 1, but the walls show stripes of the lower colours.
+Columns: same relief, but every colour is a solid column standing on the base: single-colour walls, more filament changes.
+Face-down: printed flat on the build plate (mirrored), all colours in the first layers, one-colour backing on top: smooth face with the plate's finish, no walls at all.">Build</label>
+        <select id="printMode"><option value="up" selected>stacked</option><option value="cols">columns</option><option value="down">face-down</option></select></div>
       <div class="row" id="rowFaceD"><label for="faceDepth" title="Thickness of the coloured face (first layer + whole layers). 0.6 mm hides what's behind for most colours; light colours may need 0.8">Face depth <span class="unit">mm</span></label>
         <input type="number" id="faceDepth" value="0.6" min="0.1" max="3" step="0.05"></div>
       <div style="display:flex; gap:8px; margin-top:6px;">
@@ -423,6 +426,8 @@ const Core = (() => {
   }
 
   // separable gaussian blur, zero outside the grid
+  // Gaussian blur, separable. A binary mask is constant almost everywhere, so each pass only
+  // convolves pixels with a value change within the kernel radius; the rest are copied.
   function blur(M, w, h, sigma) {
     const F = new Float32Array(w * h);
     for (let i = 0; i < w * h; i++) F[i] = M[i];
@@ -431,19 +436,33 @@ const Core = (() => {
     let sum = 0;
     for (let i = -r; i <= r; i++) { K[i + r] = Math.exp(-(i * i) / (2 * sigma * sigma)); sum += K[i + r]; }
     for (let i = 0; i < K.length; i++) K[i] /= sum;
-    const T = new Float32Array(w * h);
-    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-      let v = 0;
-      for (let k = -r; k <= r; k++) { const xx = x + k; if (xx >= 0 && xx < w) v += F[y * w + xx] * K[k + r]; }
-      T[y * w + x] = v;
+    const T = new Float32Array(w * h), near = new Uint8Array(Math.max(w, h));
+    // horizontal
+    for (let y = 0; y < h; y++) {
+      const o = y * w;
+      near.fill(0, 0, w);
+      for (let x = 1; x < w; x++) if (F[o + x] !== F[o + x - 1]) { const a = Math.max(0, x - 1 - r), b = Math.min(w - 1, x + r); for (let q = a; q <= b; q++) near[q] = 1; }
+      for (let x = 0; x < w; x++) {
+        if (!near[x] && x >= r && x < w - r) { T[o + x] = F[o + x]; continue; }
+        let v = 0;
+        for (let k = -r; k <= r; k++) { const xx = x + k; if (xx >= 0 && xx < w) v += F[o + xx] * K[k + r]; }
+        T[o + x] = v;
+      }
     }
-    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-      let v = 0;
-      for (let k = -r; k <= r; k++) { const yy = y + k; if (yy >= 0 && yy < h) v += T[yy * w + x] * K[k + r]; }
-      F[y * w + x] = v;
+    // vertical
+    for (let x = 0; x < w; x++) {
+      near.fill(0, 0, h);
+      for (let y = 1; y < h; y++) if (T[y * w + x] !== T[(y - 1) * w + x]) { const a = Math.max(0, y - 1 - r), b = Math.min(h - 1, y + r); for (let q = a; q <= b; q++) near[q] = 1; }
+      for (let y = 0; y < h; y++) {
+        if (!near[y] && y >= r && y < h - r) { F[y * w + x] = T[y * w + x]; continue; }
+        let v = 0;
+        for (let k = -r; k <= r; k++) { const yy = y + k; if (yy >= 0 && yy < h) v += T[yy * w + x] * K[k + r]; }
+        F[y * w + x] = v;
+      }
     }
     return F;
   }
+
 
   // ---------- stage B: rank map -> cleaned, nested layer masks ----------
   // R: rank per pixel (0..n-1), base: plate mask. Returns masks[1..n-1] (masks[0] = base)
@@ -482,6 +501,11 @@ const Core = (() => {
   // with most other colour area; then the rest by area, largest first. Contacts are measured after a small
   // erosion, so the 1–2 px rings that anti-aliasing leaves between two colours don't count.
   function suggestOrder(L, w, h, n) {
+    if (w * h > 500000) {                 // only picks an order: half resolution is plenty and 4x faster
+      const w2 = w >> 1, h2 = h >> 1, L2 = new Uint8Array(w2 * h2);
+      for (let y = 0; y < h2; y++) for (let x = 0; x < w2; x++) L2[y * w2 + x] = L[(2 * y) * w + 2 * x];
+      return suggestOrder(L2, w2, h2, n);
+    }
     const N = w * h, edge = new Float64Array(n), area = new Float64Array(n), contact = new Float64Array(n);
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
       const a = L[y * w + x]; area[a]++;
@@ -502,6 +526,44 @@ const Core = (() => {
     if (!rest.length) return [base];
     const outline = rest.reduce((b, c) => contact[c] > contact[b] ? c : b, rest[0]);
     return [base, outline, ...rest.filter(c => c !== outline).sort((a, b) => area[b] - area[a])];
+  }
+
+  // ---------- per-level jobs (run in Web Workers, or inline as a fallback) ----------
+  // clean one level: the pixels of rank >= k inside base, opened/closed and freed of small bits
+  function levelClean(R, base, w, h, k, p /* {despeckle, rFeat, rGap, minPx} */) {
+    const RR = p.despeckle > 0 ? despeckle(R, w, h, p.despeckle, base) : R;
+    let M = new Uint8Array(w * h);
+    for (let i = 0; i < w * h; i++) M[i] = base[i] && RR[i] >= k ? 1 : 0;
+    M = openMask(M, w, h, p.rFeat);
+    M = closeMask(M, w, h, p.rGap);
+    removeSmall(M, w, h, p.minPx, 1);
+    removeSmall(M, w, h, p.minPx, 0);
+    return M;
+  }
+  // lower levels contain the upper ones; everything inside the base
+  function nestMasks(masks, base) {
+    const n = masks.length, N = base.length;
+    for (let k = n - 2; k >= 1; k--) { const A = masks[k], B = masks[k + 1]; for (let i = 0; i < N; i++) if (B[i]) A[i] = 1; }
+    for (let k = 1; k < n; k++) { const A = masks[k]; for (let i = 0; i < N; i++) if (!base[i]) A[i] = 0; }
+  }
+  // finish one level from the nested masks: optional undercut, its smoothed field, and (columns /
+  // face-down) the smoothed field of the region where this level is the visible one
+  // M = nested mask of level k, up = nested mask of level k + 1 (null for the top level)
+  function levelFinish(M, up, w, h, k, o /* {undercut, uPx, minWPx, sigma, lo, needV} */) {
+    const N = w * h;
+    let mask = M, cut = false;
+    if (o.undercut && up && k >= Math.max(o.lo, 1)) {
+      const Dout = distTo(invert(M), w, h), core = openMask(up, w, h, o.uPx + o.minWPx / 2);
+      for (let i = 0; i < N; i++) if (core[i] && Dout[i] < o.uPx + 0.5) { if (!cut) { mask = M.slice(); cut = true; } mask[i] = 0; }
+    }
+    const field = k >= 1 ? blur(mask, w, h, o.sigma) : null;
+    let vfield = null;
+    if (o.needV && k >= o.lo) {
+      const V = new Uint8Array(N);
+      for (let i = 0; i < N; i++) V[i] = M[i] && !(up && up[i]) ? 1 : 0;
+      vfield = blur(V, w, h, o.sigma);
+    }
+    return { mask, field, vfield };
   }
 
   // ---------- marching squares ----------
@@ -1119,7 +1181,7 @@ ${vols}
     return new Blob([...parts, ...central, new Uint8Array(end.buffer)], { type: "application/zip" });
   }
 
-  return { undercut, suggestOrder, kmeans, assignLabels, roundedRectMask, buildMasks, blur, marchingSquares, simplifyLoop, cleanLoop, loopArea,
+  return { despeckle, levelClean, nestMasks, levelFinish, undercut, suggestOrder, kmeans, assignLabels, roundedRectMask, buildMasks, blur, marchingSquares, simplifyLoop, cleanLoop, loopArea,
            earcut, groupLoops, extrude, roundedRectLoop, fieldToGroups, stlBinary, build3mfFiles, makeZip, crc32 };
 })();
 if (typeof module !== "undefined") module.exports = Core;
@@ -1179,9 +1241,11 @@ if (typeof module !== "undefined") module.exports = Core;
       W, H, res, border, cut,
       lo: cut ? 1 : 0,                  // lowest printed level (level 0 = background is not printed when cut)
       firstH: Math.max(0.05, num("firstH") || 0.2),
+      mode: $("printMode").value,
       faceDown: $("printMode").value === "down",
+      columns: $("printMode").value === "cols",
       faceDepth: Math.max(0.05, num("faceDepth") || 0.6),
-      undercut: $("chkUndercut").checked && $("printMode").value !== "down", ucDepth: Math.max(0.05, num("ucDepth")), ucMin: Math.max(0, num("ucMin")),
+      undercut: $("chkUndercut").checked && $("printMode").value === "up", ucDepth: Math.max(0.05, num("ucDepth")), ucMin: Math.max(0, num("ucMin")),
       cornerR: Math.max(0, num("cornerR")),
       borderLevel: $("printMode").value === "down" ? 0 : parseInt($("borderLevel").value || "0", 10),
       n: parseInt($("nColors").value, 10),
@@ -1392,6 +1456,7 @@ if (typeof module !== "undefined") module.exports = Core;
       info.innerHTML = `<b>${name}</b>` + (!bg && S.show[pi] ? ` <span class="dim">· ${escHtml(S.show[pi].name)}</span>` : "") + `<br>` +
         (bg ? `<span class="dim">the image background: not printed</span>`
             : fdi ? `<span class="dim">face 0–${fdi.D.toFixed(2)} mm${j === 0 ? ` + backing ${fdi.D.toFixed(2)}–${fdi.total.toFixed(2)} mm` : ""}</span>`
+            : p.columns && j > 0 ? `<span class="dim">column ${stk.z1[p.lo].toFixed(2)}–${stk.z1[lvl].toFixed(2)} mm</span>`
             : `<span class="dim">z ${stk.z0[lvl].toFixed(2)}–${stk.z1[lvl].toFixed(2)} mm</span>`) +
         (bg ? "" : `<br><span class="dim">visible ${st ? st.pct.toFixed(1) : "–"}% · ≈${st ? st.grams.toFixed(1) : "–"} g</span>`);
       if (bg) row.classList.add("bgRow");
@@ -1591,7 +1656,7 @@ if (typeof module !== "undefined") module.exports = Core;
   function scheduleProcess(reason, delay = 200) {
     if (["crop", "palette", "plate", "res", "bias", "edit"].includes(reason)) dirtyA = true;
     clearTimeout(timer);
-    timer = setTimeout(() => { try { processAll(reason); } catch (e) { console.error(e); status("Processing error: " + e.message, "err"); } }, delay);
+    timer = setTimeout(() => { processAll(reason).catch(e => { console.error(e); status("Processing error: " + (e && e.message || e), "err"); }); }, delay);
   }
 
   function gridDims(p) {
@@ -1774,14 +1839,90 @@ if (typeof module !== "undefined") module.exports = Core;
     if (S.brushing) status("Brush: paint on the preview. [ ] = size, Ctrl+Z / Ctrl+Y = undo / redo, Esc or B = stop.");
   }
 
-  function processAll(reason) {
+  // ---------- worker pool ----------
+  // The heavy per-level work runs in Web Workers built from the Core <script>; a newer request
+  // terminates the running workers (real cancellation). If workers can't start, everything runs inline.
+  const POOL = (() => {
+    const size = Math.max(1, Math.min(6, (navigator.hardwareConcurrency || 2) - 1));
+    let url = null, workers = [], free = [], queue = [], ok = true;
+    const TAIL = `
+self.onmessage = e => {
+  const d = e.data;
+  try {
+    if (d.task === "clean") { const m = Core.levelClean(d.R, d.base, d.w, d.h, d.k, d.p); self.postMessage({ id: d.id, r: m }, [m.buffer]); }
+    else { const r = Core.levelFinish(d.M, d.up, d.w, d.h, d.k, d.o); const tr = [r.mask.buffer];
+      if (r.field) tr.push(r.field.buffer); if (r.vfield) tr.push(r.vfield.buffer);
+      self.postMessage({ id: d.id, r }, tr); }
+  } catch (err) { self.postMessage({ id: d.id, err: String(err && err.stack || err) }); }
+};`;
+    function make() {
+      if (!ok) return;
+      try {
+        if (!url) url = URL.createObjectURL(new Blob([document.getElementById("core").textContent, TAIL], { type: "text/javascript" }));
+        for (let i = 0; i < size; i++) {
+          const w = new Worker(url);
+          w.onmessage = e => {
+            const t = w.task; w.task = null; free.push(w);
+            if (t) { if (e.data.err) t.reject(new Error(e.data.err)); else t.resolve(e.data.r); }
+            pump();
+          };
+          w.onerror = ev => { ev.preventDefault(); const t = w.task; w.task = null; disable(); if (t) t.reject("noworker"); };
+          workers.push(w); free.push(w);
+        }
+      } catch { disable(); }
+    }
+    function disable() {
+      ok = false;
+      for (const w of workers) { try { w.terminate(); } catch { } if (w.task) w.task.reject("noworker"); }
+      for (const t of queue) t.reject("noworker");
+      workers = []; free = []; queue = [];
+    }
+    function pump() {
+      while (free.length && queue.length) { const w = free.pop(), t = queue.shift(); w.task = t; w.postMessage(t.msg); }
+    }
+    function run(msg) { return new Promise((resolve, reject) => { queue.push({ msg, resolve, reject }); pump(); }); }
+    function cancel() {
+      if (!ok) return;
+      const busy = workers.some(w => w.task) || queue.length;
+      if (!busy) return;
+      for (const w of workers) { if (w.task) w.task.reject("cancelled"); w.terminate(); }
+      for (const t of queue) t.reject("cancelled");
+      workers = []; free = []; queue = [];
+      make();
+    }
+    make();
+    return { run, cancel, get ok() { return ok; }, size };
+  })();
+  function inlineTask(m) {
+    return m.task === "clean" ? Core.levelClean(m.R, m.base, m.w, m.h, m.k, m.p) : Core.levelFinish(m.M, m.up, m.w, m.h, m.k, m.o);
+  }
+  async function runTask(m) {
+    if (POOL.ok) {
+      try { return await POOL.run(m); }
+      catch (e) { if (e === "cancelled") throw e; if (e !== "noworker") throw e; }
+    }
+    await new Promise(r => setTimeout(r, 0));   // inline fallback: keep the UI breathing between levels
+    return inlineTask(m);
+  }
+
+  // ---------- processing ----------
+  // A: colours + labels (main thread, cached) · B: per-level masks and fields (workers, cached by key)
+  // C: thicknesses, stats, preview (main thread, fast). Changing only thicknesses / modes reruns C only.
+  let procGen = 0, labelsVer = 0;
+  function setBusy(on) {
+    S.busy = on;
+    $("btnExport3mf").disabled = on || !S.result; $("btnExportStl").disabled = on || !S.result;
+    document.body.classList.toggle("busy", on);
+    if (on) $("previewInfo").textContent = "processing…";
+  }
+  async function processAll(reason) {
     if (!S.src) return;
     const p = params(), t0 = performance.now();
     if (S.palette.length !== p.n || reason === "auto") {
       const { rgba } = rasterizeInner(p);
       S.palette = Core.kmeans(rgba, p.n);
       remapEdits();
-      S.order = S.palette.map((_, i) => i);   // most frequent colour = base
+      S.order = S.palette.map((_, i) => i);
       S.fil = [1, 2, 3, 4, 5]; S.bias = [0, 0, 0, 0, 0]; S.stats = null; S.show = [];
       S.needSuggest = true;
       dirtyA = true;
@@ -1791,32 +1932,51 @@ if (typeof module !== "undefined") module.exports = Core;
       const r = rasterizeInner(p); g = r.g;
       S.labels = Core.assignLabels(r.rgba, S.palette, S.bias);
       applyEdits(S.labels, p, g);
-      S.innerW = g.iw; S.innerH = g.ih;
+      S.innerW = g.iw; S.innerH = g.ih; labelsVer++;
       if (S.needSuggest) { S.order = Core.suggestOrder(S.labels, g.iw, g.ih, p.n); S.fil = [1, 2, 3, 4, 5]; S.needSuggest = false; }
       dirtyA = false;
     }
     g = gridDims(p);
     if (S.innerW !== g.iw || S.innerH !== g.ih) { dirtyA = true; return processAll(reason); }
     const { w, h, b } = g, n = p.n;
-    // rank map
-    const rankOf = new Uint8Array(256);
-    S.order.forEach((pi, lvl) => rankOf[pi] = lvl);
-    rankOf[255] = 0;
-    const R = new Uint8Array(w * h).fill(Math.min(p.borderLevel, n - 1));
-    for (let y = 0; y < g.ih; y++) for (let x = 0; x < g.iw; x++) R[(y + b) * w + (x + b)] = rankOf[S.labels[y * g.iw + x]];
-    const base = p.cut ? new Uint8Array(w * h).fill(1) : Core.roundedRectMask(w, h, p.cornerR * p.res);
-    const masks = Core.buildMasks(R, base, w, h, n, {
-      despeckle: p.despeckle,
-      rFeat: p.minFeature * p.res / 2, rGap: p.minGap * p.res / 2,
-      minPx: Math.round(p.minArea * p.res * p.res),
-    });
-    if (p.cut) masks[0] = new Uint8Array(w * h);           // background: nothing printed
-    if (p.undercut) Core.undercut(masks, w, h, p.cut ? 1 : 1, p.ucDepth * p.res, p.ucMin * p.res);
-    const sigma = p.smooth * p.res;
-    const fields = [null];
-    for (let k = 1; k < n; k++) fields.push(Core.blur(masks[k], w, h, sigma));
+    const needV = p.mode !== "up";
+    const key = JSON.stringify([labelsVer, S.order, n, w, h, b, p.cut, p.borderLevel, p.cornerR, p.res, p.despeckle,
+      p.minFeature, p.minGap, p.minArea, p.smooth, p.undercut, p.ucDepth, p.ucMin, needV]);
+    if (!S.geom || S.geom.key !== key) {
+      const myGen = ++procGen;
+      POOL.cancel(); setBusy(true);
+      const rankOf = new Uint8Array(256);
+      S.order.forEach((pi, lvl) => rankOf[pi] = lvl);
+      const R = new Uint8Array(w * h).fill(Math.min(p.borderLevel, n - 1));
+      for (let y = 0; y < g.ih; y++) for (let x = 0; x < g.iw; x++) R[(y + b) * w + (x + b)] = rankOf[S.labels[y * g.iw + x]];
+      const base = p.cut ? new Uint8Array(w * h).fill(1) : Core.roundedRectMask(w, h, p.cornerR * p.res);
+      const RR = p.despeckle > 0 ? Core.despeckle(R, w, h, p.despeckle, base) : R;   // once, not once per level
+      const cp = { despeckle: 0, rFeat: p.minFeature * p.res / 2, rGap: p.minGap * p.res / 2, minPx: Math.round(p.minArea * p.res * p.res) };
+      let fin;
+      try {
+        const cleaned = await Promise.all([...Array(n - 1).keys()].map(i => runTask({ task: "clean", R: RR, base, w, h, k: i + 1, p: cp })));
+        if (myGen !== procGen) return;
+        const masks = [base, ...cleaned];
+        Core.nestMasks(masks, base);
+        if (p.cut) masks[0] = new Uint8Array(w * h);           // background: nothing printed
+        const o = { undercut: p.undercut, uPx: p.ucDepth * p.res, minWPx: p.ucMin * p.res, sigma: p.smooth * p.res, lo: p.lo, needV };
+        fin = await Promise.all([...Array(n).keys()].map(k => runTask({ task: "finish", M: masks[k], up: k < n - 1 ? masks[k + 1] : null, w, h, k, o })));
+      } catch (e) {
+        if (e === "cancelled") return;
+        if (myGen === procGen) setBusy(false);
+        throw e;
+      }
+      if (myGen !== procGen) return;
+      S.geom = { key, w, h, masks: fin.map(f => f.mask), fields: fin.map(f => f.field), vfields: fin.map(f => f.vfield), ms: performance.now() - t0 };
+      setBusy(false);
+    }
+    finishProcess(params(), t0, reason);
+  }
+  // stage C
+  function finishProcess(p, t0, reason) {
+    const G = S.geom, { w, h, masks, fields } = G, n = p.n;
     const st = stackInfo(p, n), thick = st.thick;
-    S.result = { p, w, h, masks, fields, thick, st };
+    S.result = { p, w, h, masks, fields, vfields: G.vfields, thick, st };
     // stats: visible = this level is the highest one present (seen from above)
     const px2 = 1 / (p.res * p.res), stats = [], vis = new Float64Array(n), cov = new Float64Array(n);
     let inside = 0;
@@ -1825,36 +1985,40 @@ if (typeof module !== "undefined") module.exports = Core;
       for (let k = 0; k < n; k++) if (masks[k][i]) { cov[k]++; top = k; }
       if (top >= 0) { vis[top]++; inside++; }
     }
-    if (p.faceDown) {
-      // visible colour regions (what the face shows), one field each; the backing is the plate / the silhouette
-      const fi = faceInfo(p), top = new Int8Array(w * h).fill(-1);
-      for (let i = 0; i < w * h; i++) for (let k = 0; k < n; k++) if (masks[k][i]) top[i] = k;
-      const ff = [];
-      for (let k = 0; k < n; k++) {
-        if (k < p.lo) { ff.push(null); continue; }
-        const V = new Uint8Array(w * h); for (let i = 0; i < w * h; i++) V[i] = top[i] === k ? 1 : 0;
-        ff.push(Core.blur(V, w, h, sigma));
-      }
-      S.result.fd = { fields: ff, ...fi };
-      for (let k = 0; k < n; k++) {
-        const g = k < p.lo ? 0 : vis[k] * px2 * fi.D + (k === p.lo ? inside * px2 * fi.t : 0);
-        stats.push({ pct: inside ? 100 * vis[k] / inside : 0, grams: g / 1000 * DENSITY, printed: k >= p.lo });
-      }
-    } else
-    for (let k = 0; k < n; k++) stats.push({ pct: inside ? 100 * vis[k] / inside : 0, grams: cov[k] * px2 * thick[k] / 1000 * DENSITY, printed: k >= p.lo });
+    const fdi = p.faceDown ? faceInfo(p) : null;
+    if (fdi) S.result.fd = { fields: G.vfields, ...fdi };
+    for (let k = 0; k < n; k++) {
+      let vol;                                                   // mm³
+      if (k < p.lo) vol = 0;
+      else if (fdi) vol = vis[k] * px2 * fdi.D + (k === p.lo ? inside * px2 * fdi.t : 0);
+      else if (p.columns) vol = k === p.lo ? cov[k] * px2 * thick[k] : vis[k] * px2 * (st.z1[k] - st.z1[p.lo]);
+      else vol = cov[k] * px2 * thick[k];
+      stats.push({ pct: inside ? 100 * vis[k] / inside : 0, grams: vol / 1000 * DENSITY, printed: k >= p.lo });
+    }
     S.stats = stats;
     renderLayers(stats);
     updateBrushUI(); if (!stroke) drawBrushCursor(lastPtr, false);
     drawPreview();
-    const np = n - p.lo, fdi = p.faceDown ? faceInfo(p) : null, total = fdi ? fdi.total : st.total;
+    const np = n - p.lo, total = fdi ? fdi.total : st.total;
+    let changes = `Printed colours: ${np} · filament changes: ${np - 1}`;
+    if (fdi) changes = `Face-down: ${np} colours in the first ${fdi.nD} layers · ≈${(np - 1) * fdi.nD} filament changes`;
+    if (p.columns) {
+      // layers above the base: every colour whose column reaches that layer is printed in it
+      let ch = 0;
+      const zb = st.z1[p.lo], tops = [];
+      for (let k = p.lo + 1; k < n; k++) if (vis[k] > 0) tops.push(st.z1[k]);
+      const nl = Math.round((Math.max(zb, ...tops) - zb) / p.layerH);
+      for (let l = 0; l < nl; l++) { const z = zb + (l + 0.5) * p.layerH, c = tops.filter(t => t > z).length; ch += Math.max(0, c - 1); }
+      changes = `Columns: ${np} colours · ≈${ch + (tops.length ? 1 : 0)} filament changes`;
+    }
     $("summary").textContent =
       `Size: ${p.W} × ${p.H} × ${total.toFixed(2)} mm${p.cut ? " (cut-out: actual outline is smaller)" : ""}\n` +
-      (fdi ? `Face-down: ${np} colours in the first ${fdi.nD} layers · ≈${(np - 1) * fdi.nD} filament changes\n`
-           : `Printed colours: ${np} · filament changes: ${np - 1}\n`) +
+      changes + `\n` +
       `Filament ≈ ${stats.reduce((a, s) => a + s.grams, 0).toFixed(1)} g (PLA)`;
     $("btnExport3mf").disabled = false; $("btnExportStl").disabled = false;
-    $("previewInfo").textContent = `${w}×${h} px · ${(performance.now() - t0).toFixed(0)} ms`;
-    if (reason !== "resize") status(`Preview updated (${(performance.now() - t0).toFixed(0)} ms).`);
+    const ms = performance.now() - t0;
+    $("previewInfo").textContent = `${w}×${h} px · ${ms.toFixed(0)} ms` + (POOL.ok ? ` · ${POOL.size} workers` : "");
+    if (reason !== "resize") status(`Preview updated (${ms.toFixed(0)} ms).`);
   }
 
   // ---------- preview ----------
@@ -1919,6 +2083,20 @@ if (typeof module !== "undefined") module.exports = Core;
   function buildMeshes() {
     const r = S.result, p = r.p, n = p.n;
     const parts = [];
+    if (p.columns) {
+      // base as in stacked mode; every other colour = its visible region, from the top of the base up to its own top
+      const zb = r.st.z1[p.lo];
+      for (let k = p.lo; k < n; k++) {
+        const base = k === p.lo;
+        const groups = base
+          ? (k === 0 ? [{ outer: Core.roundedRectLoop(p.W, p.H, p.cornerR), holes: [] }] : Core.fieldToGroups(r.fields[k], r.w, r.h, p.W, p.H, p.tol))
+          : Core.fieldToGroups(r.vfields[k], r.w, r.h, p.W, p.H, p.tol);
+        if (!groups.length) continue;
+        const col = dispHex(S.order[k]);
+        parts.push({ name: `L${k + 1 - p.lo} ${base ? "base" : "column"} F${S.fil[k]} ${col}`, mesh: Core.extrude(groups, base ? 0 : zb, r.st.z1[k]), extruder: S.fil[k], col });
+      }
+      return parts;
+    }
     if (p.faceDown) {
       const fd = r.fd;
       for (let k = p.lo; k < n; k++) {
@@ -2011,10 +2189,11 @@ if (typeof module !== "undefined") module.exports = Core;
   }
   $("background").addEventListener("change", backgroundChanged);
   function modeChanged() {
-    const down = $("printMode").value === "down";
+    const mode = $("printMode").value, down = mode === "down", noUc = mode !== "up";
     $("rowFaceD").style.display = down ? "" : "none";
-    for (const id of ["borderLevel", "ucDepth", "ucMin"]) $(id).closest(".row").style.opacity = down || ($(id) === $("borderLevel") && $("background").value === "none") ? 0.45 : 1;
-    $("chkUndercut").disabled = down; $("chkUndercut").closest("label").style.opacity = down ? 0.45 : 1;
+    $("borderLevel").closest(".row").style.opacity = down || $("background").value === "none" ? 0.45 : 1;
+    for (const id of ["ucDepth", "ucMin"]) $(id).closest(".row").style.opacity = noUc ? 0.45 : 1;
+    $("chkUndercut").disabled = noUc; $("chkUndercut").closest("label").style.opacity = noUc ? 0.45 : 1;
     $("borderLevel").disabled = down || $("background").value === "none";
     renderLayers(); scheduleProcess("thick", 0);
   }

@@ -1,6 +1,6 @@
 # Solid Color 3D Print
 
-Current version: **v001.7** — `solid-color-3dprint-v001_7.html`
+Current version: **v001.8** — `solid-color-3dprint-v001_8.html`
 
 **Use it online:** <https://droogia.github.io/solid-color-3dprint/> (`index.html` opens the
 current version), or download the HTML file and open it locally.
@@ -82,7 +82,7 @@ through, while black hides anything underneath even at 2–3 layers.
 | Nozzle | 0.2 / 0.4 / 0.6 / 0.8 mm: sets the available layer heights and the min feature / gap widths |
 | Layer height | use the same layer height in Bambu Studio |
 | First layer | Studio's *Initial layer height*. The base is rounded to first layer + whole layers and every other layer to whole layers, so each colour change falls on a real layer boundary |
-| Print | *face-up*: stacked relief (described above), filament changes = colours − 1. *face-down*: the picture is printed flat on the build plate, **mirrored**, with all colours in the first *Face depth* mm and a one-colour backing (the bottom colour of the list) on top. The face gets the plate's finish and has no coloured walls; it needs about (colours − 1) × face layers filament changes. In face-down the base row's thickness is the backing thickness; frame raising and undercut don't apply |
+| Build | *stacked*: the relief described above; filament changes = colours − 1, but where a colour stands next to a lower area its wall shows stripes of the colours underneath. *columns*: same relief and heights, but every colour is a solid column of its own filament standing on the base, so all walls are single-coloured; several colours share the same layers, so there are many more filament changes (the summary estimates them). *face-down*: the picture is printed flat on the build plate, **mirrored**, with all colours in the first *Face depth* mm and a one-colour backing (the bottom colour of the list) on top. The face gets the plate's finish and has no walls; about (colours − 1) × face layers filament changes. In face-down the base row's thickness is the backing thickness; frame raising doesn't apply. Undercut is for *stacked* only |
 | Face depth | face-down only: thickness of the coloured face (first layer + whole layers); 0.6 mm hides what's behind for most colours, very light ones may need 0.8 |
 | Background | *plate*: the bottom colour is a full plate (with corner radius and frame). *cut-out*: the bottom colour of the list is the image background and is **not printed**; the print is the shape of the other colours, and the first printed colour becomes the base. 2 colours + cut-out = a one-colour shape |
 | Undercut hidden layers | optional: pulls back the hidden part of each lower layer from the walls by *Undercut* mm, so the colour above overhangs slightly and hides the coloured stripes of the layers below it (mostly seen from above; the deeper the stack, the less it hides). Lines narrower than 2 × undercut + *Min support width* keep their full support |
@@ -109,7 +109,18 @@ through, while black hides anything underneath even at 2–3 layers.
   importer does add them. The same file also opens in PrusaSlicer and OrcaSlicer.
 * The earcut triangulation is a port of [mapbox/earcut](https://github.com/mapbox/earcut) (ISC licence).
 
+## Performance
+
+The heavy part (cleaning and smoothing every colour layer) runs in background Web Workers, one
+colour per CPU core, so the page stays responsive; a newer change cancels the work still running
+for an older one. Changing only thicknesses, first layer, face depth, build mode or filaments
+doesn't recompute the shapes at all. If the browser can't start workers the same code runs in
+the page. The biggest lever left is **Resolution**: 6 px/mm instead of 8 is about 1.8× faster and
+still finer than a 0.4 mm nozzle can print.
+
 ## Version history
+
+* **v001.8** (2026-12-01): *columns* build mode (single-colour walls); processing split into cached stages with the heavy per-colour work in parallel Web Workers; faster blur; thickness / mode changes no longer recompute the shapes.
 
 * **v001.7** (2026-12-01): brush editing of the colour map (paint / erase, size, undo / redo, clear); face-down print mode (flat mirrored face on the plate + backing); outline detection ignores anti-aliasing fringes.
 
