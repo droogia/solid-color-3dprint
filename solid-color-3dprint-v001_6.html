@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Solid Color 3D Print v001.5</title>
+<title>Solid Color 3D Print v001.6</title>
 <style>
   :root {
     --bg: #000;
@@ -46,6 +46,8 @@
   .chk input { width: 18px; height: 18px; accent-color: var(--fg); }
   .layer input[type=range] { flex: 1; min-width: 60px; width: 0; accent-color: var(--fg); }
   .layer .thr { min-width: 3.2em; text-align: right; }
+  .layer.bgRow { border-style: dashed; }
+  .layer.bgRow .swatch { background-image: repeating-linear-gradient(45deg, transparent 0 6px, rgba(0,0,0,0.35) 6px 9px) !important; }
   .layer .thick button.step { padding: 0 6px; font-size: 13px; line-height: 1.4; }
   .layer .thick > span:first-child { white-space: nowrap; min-width: 6.2em; }
   .row .unit { color: var(--fg-dim); }
@@ -98,7 +100,7 @@
 </head>
 <body>
 <header>
-  <h1>SOLID COLOR 3D PRINT</h1><span class="ver">v001.5</span>
+  <h1>SOLID COLOR 3D PRINT</h1><span class="ver">v001.6</span>
   <span class="hint">image → stacked colour relief → 3MF for Bambu Studio</span>
 </header>
 
@@ -114,6 +116,9 @@
         <input type="number" id="plateH" value="150" min="10" max="340" step="1">
       </div>
       <label class="chk" title="Changing width or height keeps the current aspect ratio"><input type="checkbox" id="lockAspect"> Lock aspect ratio</label>
+      <div class="row"><label for="background">Background</label>
+        <select id="background" title="Plate: the bottom colour is a full plate. None: the bottom colour of the list is the image background and is not printed; the print is the cut-out shape of the other colours.">
+          <option value="plate" selected>plate</option><option value="none">cut-out</option></select></div>
       <div class="note" id="bedNote">Max 340 × 320, or 320 × 340 (then turned 90° on the H2S bed).</div>
       <div class="row"><label for="cornerR">Corner radius <span class="unit">mm</span></label><input type="number" id="cornerR" value="3" min="0" max="50" step="0.5"></div>
       <div class="row"><label for="borderW">Frame width <span class="unit">mm</span></label><input type="number" id="borderW" value="5" min="0" max="50" step="0.5"></div>
@@ -123,13 +128,16 @@
     <fieldset>
       <legend>Colours &amp; layers</legend>
       <div class="row"><label for="nColors">Number of colours</label>
-        <select id="nColors"><option>2</option><option selected>3</option><option>4</option></select></div>
+        <select id="nColors"><option>2</option><option selected>3</option><option>4</option><option>5</option></select></div>
       <div class="row"><label for="nozzle">Nozzle <span class="unit">mm</span></label>
         <select id="nozzle"><option>0.2</option><option selected>0.4</option><option>0.6</option><option>0.8</option></select></div>
       <div class="row"><label for="layerH">Layer height <span class="unit">mm</span></label>
         <select id="layerH"></select></div>
+      <div class="row"><label for="firstH" title="Bambu Studio's 'Initial layer height' (Quality tab). Colour changes are placed on real layer boundaries counted from it.">First layer <span class="unit">mm</span></label>
+        <input type="number" id="firstH" value="0.20" min="0.05" max="0.8" step="0.01"></div>
       <div style="display:flex; gap:8px; margin-top:6px;">
         <button id="btnAutoPalette" title="Re-detect the colours from the image">Auto-detect colours</button>
+        <button id="btnSuggest" title="Background colour at the bottom, outline colour right above it, the others by area">Suggest order</button>
         <button id="btnMatchFil" title="Give each layer the closest filament from 'My filaments'">Match my filaments</button>
       </div>
       <div class="layers" id="layers"></div>
@@ -160,6 +168,9 @@
       <div class="row"><label for="minArea">Min island / hole <span class="unit">mm²</span></label><input type="number" id="minArea" value="0.5" min="0" max="50" step="0.1"></div>
       <div class="row"><label for="smooth">Edge smoothing <span class="unit">mm</span></label><input type="number" id="smooth" value="0.12" min="0" max="1" step="0.02"></div>
       <div class="row"><label for="tol">Contour tolerance <span class="unit">mm</span></label><input type="number" id="tol" value="0.02" min="0.001" max="0.2" step="0.005"></div>
+      <label class="chk" title="Pull back the hidden parts of the lower layers from the walls, so the colour above overhangs a little and hides the coloured stripes of the layers below it"><input type="checkbox" id="chkUndercut"> Undercut hidden layers</label>
+      <div class="row"><label for="ucDepth">Undercut <span class="unit">mm</span></label><input type="number" id="ucDepth" value="0.4" min="0.1" max="1.5" step="0.05"></div>
+      <div class="row"><label for="ucMin" title="Lines narrower than 2 × undercut + this keep their full support">Min support width <span class="unit">mm</span></label><input type="number" id="ucMin" value="0.8" min="0.2" max="5" step="0.1"></div>
     </fieldset>
 
     <fieldset>
@@ -434,6 +445,38 @@ const Core = (() => {
     for (let k = n - 2; k >= 1; k--) { const A = masks[k], B = masks[k + 1]; for (let i = 0; i < w * h; i++) if (B[i]) A[i] = 1; }
     for (let k = 1; k < n; k++) { const A = masks[k]; for (let i = 0; i < w * h; i++) if (!base[i]) A[i] = 0; }
     return masks;
+  }
+
+  // Undercut: in level k, remove the part hidden under level k+1 that lies within u px of k's outer wall,
+  // so k+1 overhangs it. Only where k+1 is wide enough (≥ 2u + minW): thin lines keep full support.
+  // masks are final (nested); lo = lowest level that is a real stacked layer (not the full plate).
+  function undercut(masks, w, h, lo, uPx, minWPx) {
+    const n = masks.length, orig = masks.map(m => m.slice());
+    for (let k = Math.max(lo, 1); k < n - 1; k++) {
+      const Dout = distTo(invert(orig[k]), w, h);
+      const core = openMask(orig[k + 1], w, h, uPx + minWPx / 2);
+      const M = masks[k];
+      for (let i = 0; i < w * h; i++) if (core[i] && Dout[i] < uPx + 0.5) M[i] = 0;
+    }
+  }
+  // Suggested stacking order for labels (w*h palette indices) of n colours:
+  // bottom = colour touching the image edge most (background), then the colour taking part in most
+  // colour boundaries (the outline), then the rest by area, largest first.
+  function suggestOrder(L, w, h, n) {
+    const edge = new Float64Array(n), area = new Float64Array(n), bnd = new Float64Array(n);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const i = y * w + x, a = L[i];
+      area[a]++;
+      if (x === 0 || y === 0 || x === w - 1 || y === h - 1) edge[a]++;
+      if (x < w - 1 && L[i + 1] !== a) { bnd[a]++; bnd[L[i + 1]]++; }
+      if (y < h - 1 && L[i + w] !== a) { bnd[a]++; bnd[L[i + w]]++; }
+    }
+    const idx = [...Array(n).keys()];
+    const base = idx.reduce((b, c) => edge[c] > edge[b] || (edge[c] === edge[b] && area[c] > area[b]) ? c : b, 0);
+    const rest = idx.filter(c => c !== base);
+    if (!rest.length) return [base];
+    const outline = rest.reduce((b, c) => bnd[c] > bnd[b] ? c : b, rest[0]);
+    return [base, outline, ...rest.filter(c => c !== outline).sort((a, b) => area[b] - area[a])];
   }
 
   // ---------- marching squares ----------
@@ -1051,7 +1094,7 @@ ${vols}
     return new Blob([...parts, ...central, new Uint8Array(end.buffer)], { type: "application/zip" });
   }
 
-  return { kmeans, assignLabels, roundedRectMask, buildMasks, blur, marchingSquares, simplifyLoop, cleanLoop, loopArea,
+  return { undercut, suggestOrder, kmeans, assignLabels, roundedRectMask, buildMasks, blur, marchingSquares, simplifyLoop, cleanLoop, loopArea,
            earcut, groupLoops, extrude, roundedRectLoop, fieldToGroups, stlBinary, build3mfFiles, makeZip, crc32 };
 })();
 if (typeof module !== "undefined") module.exports = Core;
@@ -1074,10 +1117,11 @@ if (typeof module !== "undefined") module.exports = Core;
     frame: { x: 0, y: 0, w: 1, h: 1 },
     palette: [],          // [[r,g,b], ...]
     order: [],            // palette indices bottom -> top
-    thick: [1.6, 0.6, 0.6, 0.6],
-    fil: [1, 2, 3, 4],    // Bambu Studio filament number per layer (bottom -> top)
-    bias: [0, 0, 0, 0],
-    show: [],             // per palette colour: chosen filament {hex, name} (null = show the image colour)   // threshold per palette colour: + grows that colour, − shrinks it
+    thick: [1.6, 0.6, 0.6, 0.6, 0.6],   // per PRINTED position, bottom -> top (slot 0 = bottom printed layer)
+    fil: [1, 2, 3, 4, 5],    // Bambu Studio filament number per level (bottom -> top)
+    bias: [0, 0, 0, 0, 0],   // threshold per palette colour: + grows that colour, − shrinks it
+    show: [],             // per palette colour: chosen filament {hex, name} (null = show the image colour)
+    needSuggest: false,   // apply the suggested order once the labels exist
     stats: null,          // last per-layer stats, kept so the layer list doesn't jump while re-rendering
     negative: false,
     picking: -1,          // palette index waiting for an eyedropper click
@@ -1099,9 +1143,13 @@ if (typeof module !== "undefined") module.exports = Core;
   function params() {
     const W = Math.max(10, num("plateW")), H = Math.max(10, num("plateH"));
     const res = Math.max(3, Math.min(16, num("res")));
-    const border = Math.max(0, Math.min(num("borderW"), Math.min(W, H) / 2 - 2));
+    const cut = $("background").value === "none";
+    const border = cut ? 0 : Math.max(0, Math.min(num("borderW"), Math.min(W, H) / 2 - 2));
     return {
-      W, H, res, border,
+      W, H, res, border, cut,
+      lo: cut ? 1 : 0,                  // lowest printed level (level 0 = background is not printed when cut)
+      firstH: Math.max(0.05, num("firstH") || 0.2),
+      undercut: $("chkUndercut").checked, ucDepth: Math.max(0.05, num("ucDepth")), ucMin: Math.max(0, num("ucMin")),
       cornerR: Math.max(0, num("cornerR")),
       borderLevel: parseInt($("borderLevel").value || "0", 10),
       n: parseInt($("nColors").value, 10),
@@ -1112,6 +1160,21 @@ if (typeof module !== "undefined") module.exports = Core;
     };
   }
   function snapThick(t, lh) { return Math.max(1, Math.round(t / lh)) * lh; }
+  // first printed layer: first layer height + whole layers, so every colour change lands on a real layer boundary
+  function snapFirst(t, lh, f) { return f + Math.max(0, Math.round((t - f) / lh)) * lh; }
+  function snapSlot(j, t, p) { return j === 0 ? snapFirst(t, p.layerH, p.firstH) : snapThick(t, p.layerH); }
+  function slotLayers(j, t, p) { return j === 0 ? 1 + Math.round((t - p.firstH) / p.layerH) : Math.round(t / p.layerH); }
+  // per level: thickness (0 = not printed), z range, number of print layers, slot index
+  function stackInfo(p, n) {
+    const thick = [], z0 = [], z1 = [], nl = [], slot = [];
+    let z = 0;
+    for (let lvl = 0; lvl < n; lvl++) {
+      if (lvl < p.lo) { thick.push(0); z0.push(0); z1.push(0); nl.push(0); slot.push(-1); continue; }
+      const j = lvl - p.lo, t = snapSlot(j, S.thick[j], p);
+      thick.push(t); z0.push(z); z1.push(z + t); nl.push(slotLayers(j, t, p)); slot.push(j); z += t;
+    }
+    return { thick, z0, z1, nl, slot, total: z };
+  }
 
   // ---------- crop editor ----------
   const cropCanvas = $("cropCanvas"), cctx = cropCanvas.getContext("2d");
@@ -1271,8 +1334,7 @@ if (typeof module !== "undefined") module.exports = Core;
     const box = $("layers"), p = params();
     box.innerHTML = "";
     if (!S.order.length) { box.innerHTML = `<div class="note">Load an image to detect its colours.</div>`; return; }
-    let z = 0;
-    const zs = S.order.map((_, lvl) => { const t = snapThick(S.thick[lvl], p.layerH); const r = [z, z + t]; z += t; return r; });
+    const stk = stackInfo(p, S.order.length);
     for (let lvl = S.order.length - 1; lvl >= 0; lvl--) {
       const pi = S.order[lvl], col = S.palette[pi];
       const row = document.createElement("div"); row.className = "layer"; row.dataset.lvl = lvl;
@@ -1284,17 +1346,22 @@ if (typeof module !== "undefined") module.exports = Core;
       ci.oninput = () => { S.palette[pi] = unhex(ci.value); strip.style.background = ci.value; if (!S.show[pi]) sw.style.background = ci.value; scheduleProcess("palette", 300); };
       sw.onpointerdown = e => dragSwatch(e, sw, ci, row, lvl);
       const info = document.createElement("div"); info.className = "info";
-      const name = lvl === 0 ? "Layer 1 · base" : `Layer ${lvl + 1}${lvl === S.order.length - 1 ? " · top" : ""}`;
+      const j = stk.slot[lvl], bg = j < 0, top = lvl === S.order.length - 1;
+      const name = bg ? "Background · not printed" : (j === 0 ? `Layer 1 · base` : `Layer ${j + 1}`) + (top && j > 0 ? " · top" : "");
       const st = stats && stats[lvl];
-      info.innerHTML = `<b>${name}</b>` + (S.show[pi] ? ` <span class="dim">· ${escHtml(S.show[pi].name)}</span>` : "") + `<br>` +
-        `<span class="dim">z ${zs[lvl][0].toFixed(2)}–${zs[lvl][1].toFixed(2)} mm</span>` +
-        `<br><span class="dim">visible ${st ? st.pct.toFixed(1) : "–"}% · ≈${st ? st.grams.toFixed(1) : "–"} g</span>`;
+      info.innerHTML = `<b>${name}</b>` + (!bg && S.show[pi] ? ` <span class="dim">· ${escHtml(S.show[pi].name)}</span>` : "") + `<br>` +
+        (bg ? `<span class="dim">the image background: not printed</span>`
+            : `<span class="dim">z ${stk.z0[lvl].toFixed(2)}–${stk.z1[lvl].toFixed(2)} mm</span>`) +
+        (bg ? "" : `<br><span class="dim">visible ${st ? st.pct.toFixed(1) : "–"}% · ≈${st ? st.grams.toFixed(1) : "–"} g</span>`);
+      if (bg) row.classList.add("bgRow");
       const th = document.createElement("div"); th.className = "thick";
-      const ti = document.createElement("input"); ti.type = "number"; ti.min = p.layerH; ti.step = p.layerH; ti.value = snapThick(S.thick[lvl], p.layerH).toFixed(2);
-      ti.title = "Thickness of this layer (snapped to the layer height)";
-      ti.onchange = () => { S.thick[lvl] = snapThick(Math.max(p.layerH, parseFloat(ti.value) || p.layerH), p.layerH); renderLayers(); scheduleProcess("thick", 100); };
-      th.append(ti, Object.assign(document.createElement("span"), { className: "dim", textContent: `mm (${Math.round(snapThick(S.thick[lvl], p.layerH) / p.layerH)} layers)` }));
-      info.appendChild(th);
+      const ti = document.createElement("input"); ti.type = "number"; ti.step = p.layerH;
+      ti.min = j === 0 ? p.firstH : p.layerH;
+      ti.value = bg ? "" : stk.thick[lvl].toFixed(2);
+      ti.title = j === 0 ? "Thickness: first layer + whole layers" : "Thickness: whole layers";
+      ti.onchange = () => { S.thick[j] = snapSlot(j, Math.max(parseFloat(ti.min), parseFloat(ti.value) || 0), p); renderLayers(); scheduleProcess("thick", 100); };
+      th.append(ti, Object.assign(document.createElement("span"), { className: "dim", textContent: `mm (${stk.nl[lvl]} layers)` }));
+      if (!bg) info.appendChild(th);
       const fr = document.createElement("div"); fr.className = "thick";
       const fs = document.createElement("select");
       fs.title = "Filament number in Bambu Studio (= AMS slot order after 'Sync filaments from AMS')";
@@ -1302,7 +1369,7 @@ if (typeof module !== "undefined") module.exports = Core;
       fs.value = String(S.fil[lvl]);
       fs.onchange = () => { S.fil[lvl] = parseInt(fs.value, 10); };
       fr.append(Object.assign(document.createElement("span"), { className: "dim", textContent: "print with" }), fs);
-      info.appendChild(fr);
+      if (!bg) info.appendChild(fr);
       const tr = document.createElement("div"); tr.className = "thick";
       const rg = Object.assign(document.createElement("input"), { type: "range", min: -100, max: 100, step: 1, value: S.bias[pi] || 0 });
       rg.title = "Threshold: drag right to give more pixels to this colour, left for fewer. Double-click = 0";
@@ -1452,6 +1519,14 @@ if (typeof module !== "undefined") module.exports = Core;
     };
     sw.addEventListener("pointermove", move); sw.addEventListener("pointerup", up); sw.addEventListener("pointercancel", up);
   }
+  // set a new order of palette indices; each colour keeps its filament number
+  function applyOrder(order) {
+    const filOf = {}; S.order.forEach((pi, lvl) => filOf[pi] = S.fil[lvl]);
+    const had = S.order.length === order.length;
+    S.order = order.slice();
+    if (had) order.forEach((pi, lvl) => S.fil[lvl] = filOf[pi]);
+    S.stats = null;
+  }
   // move the colour at level a to level b; the ones in between shift by one. Thickness stays with the position.
   function moveLevel(a, b) {
     if (a === b) return;
@@ -1499,7 +1574,8 @@ if (typeof module !== "undefined") module.exports = Core;
       const { rgba } = rasterizeInner(p);
       S.palette = Core.kmeans(rgba, p.n);
       S.order = S.palette.map((_, i) => i);   // most frequent colour = base
-      S.fil = [1, 2, 3, 4]; S.bias = [0, 0, 0, 0]; S.stats = null; S.show = [];
+      S.fil = [1, 2, 3, 4, 5]; S.bias = [0, 0, 0, 0, 0]; S.stats = null; S.show = [];
+      S.needSuggest = true;
       dirtyA = true;
     }
     let g;
@@ -1507,6 +1583,7 @@ if (typeof module !== "undefined") module.exports = Core;
       const r = rasterizeInner(p); g = r.g;
       S.labels = Core.assignLabels(r.rgba, S.palette, S.bias);
       S.innerW = g.iw; S.innerH = g.ih;
+      if (S.needSuggest) { S.order = Core.suggestOrder(S.labels, g.iw, g.ih, p.n); S.fil = [1, 2, 3, 4, 5]; S.needSuggest = false; }
       dirtyA = false;
     }
     g = gridDims(p);
@@ -1518,33 +1595,35 @@ if (typeof module !== "undefined") module.exports = Core;
     rankOf[255] = 0;
     const R = new Uint8Array(w * h).fill(Math.min(p.borderLevel, n - 1));
     for (let y = 0; y < g.ih; y++) for (let x = 0; x < g.iw; x++) R[(y + b) * w + (x + b)] = rankOf[S.labels[y * g.iw + x]];
-    const base = Core.roundedRectMask(w, h, p.cornerR * p.res);
+    const base = p.cut ? new Uint8Array(w * h).fill(1) : Core.roundedRectMask(w, h, p.cornerR * p.res);
     const masks = Core.buildMasks(R, base, w, h, n, {
       despeckle: p.despeckle,
       rFeat: p.minFeature * p.res / 2, rGap: p.minGap * p.res / 2,
       minPx: Math.round(p.minArea * p.res * p.res),
     });
+    if (p.cut) masks[0] = new Uint8Array(w * h);           // background: nothing printed
+    if (p.undercut) Core.undercut(masks, w, h, p.cut ? 1 : 1, p.ucDepth * p.res, p.ucMin * p.res);
     const sigma = p.smooth * p.res;
     const fields = [null];
     for (let k = 1; k < n; k++) fields.push(Core.blur(masks[k], w, h, sigma));
-    const thick = S.order.map((_, lvl) => snapThick(S.thick[lvl], p.layerH));
-    S.result = { p, w, h, masks, fields, thick };
-    // stats
-    const px2 = 1 / (p.res * p.res), stats = [];
-    let baseCount = 0; for (let i = 0; i < w * h; i++) baseCount += base[i];
-    for (let k = 0; k < n; k++) {
-      let c = 0; const M = k === 0 ? base : masks[k];
-      for (let i = 0; i < w * h; i++) if (M[i] && (k === n - 1 || !masks[k + 1][i])) c++;
-      let cov = 0; for (let i = 0; i < w * h; i++) cov += M[i];
-      stats.push({ pct: 100 * c / baseCount, grams: cov * px2 * thick[k] / 1000 * DENSITY });
+    const st = stackInfo(p, n), thick = st.thick;
+    S.result = { p, w, h, masks, fields, thick, st };
+    // stats: visible = this level is the highest one present (seen from above)
+    const px2 = 1 / (p.res * p.res), stats = [], vis = new Float64Array(n), cov = new Float64Array(n);
+    let inside = 0;
+    for (let i = 0; i < w * h; i++) {
+      let top = -1;
+      for (let k = 0; k < n; k++) if (masks[k][i]) { cov[k]++; top = k; }
+      if (top >= 0) { vis[top]++; inside++; }
     }
+    for (let k = 0; k < n; k++) stats.push({ pct: inside ? 100 * vis[k] / inside : 0, grams: cov[k] * px2 * thick[k] / 1000 * DENSITY, printed: k >= p.lo });
     S.stats = stats;
     renderLayers(stats);
     drawPreview();
-    const total = thick.reduce((a, c) => a + c, 0);
+    const total = st.total, np = n - p.lo;
     $("summary").textContent =
-      `Size: ${p.W} × ${p.H} × ${total.toFixed(2)} mm\n` +
-      `Colours: ${n} · filament changes: ${n - 1}\n` +
+      `Size: ${p.W} × ${p.H} × ${total.toFixed(2)} mm${p.cut ? " (cut-out: actual outline is smaller)" : ""}\n` +
+      `Printed colours: ${np} · filament changes: ${np - 1}\n` +
       `Filament ≈ ${stats.reduce((a, s) => a + s.grams, 0).toFixed(1)} g (PLA)`;
     $("btnExport3mf").disabled = false; $("btnExportStl").disabled = false;
     $("previewInfo").textContent = `${w}×${h} px · ${(performance.now() - t0).toFixed(0)} ms`;
@@ -1556,15 +1635,15 @@ if (typeof module !== "undefined") module.exports = Core;
   let prevImg = null;
   function drawPreview() {
     const r = S.result; if (!r) return;
-    const { w, h, masks, fields, thick, p } = r, n = p.n;
+    const { w, h, masks, fields, st, p } = r, n = p.n;
     const img = new ImageData(w, h), D = img.data;
     const cols = S.order.map(pi => unhex(dispHex(pi)));
     const H = new Float32Array(w * h);
     for (let i = 0; i < w * h; i++) {
-      if (!masks[0][i]) { H[i] = -1; continue; }
-      let lvl = 0, z = thick[0];
-      for (let k = 1; k < n; k++) if (fields[k][i] > 0.5) { lvl = k; z += thick[k]; } else break;
-      H[i] = z; D[i * 4 + 3] = lvl; // temp store level in alpha
+      let lvl = !p.cut && masks[0][i] ? 0 : -1;          // highest level present = what you see from above
+      for (let k = 1; k < n; k++) if (fields[k][i] > 0.5) lvl = k;
+      if (lvl < 0) { H[i] = -1; continue; }
+      H[i] = st.z1[lvl]; D[i * 4 + 3] = lvl; // temp store level in alpha
     }
     const shade = $("chkShade").checked, lx = -0.55, ly = -0.65, lz = 0.52, zs = p.res * 1.6;
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
@@ -1606,15 +1685,14 @@ if (typeof module !== "undefined") module.exports = Core;
   function buildMeshes() {
     const r = S.result, p = r.p, n = p.n;
     const parts = [];
-    let z = 0;
-    for (let k = 0; k < n; k++) {
-      const z0 = z, z1 = z + r.thick[k]; z = z1;
+    for (let k = p.lo; k < n; k++) {
+      const z0 = r.st.z0[k], z1 = r.st.z1[k];
       const groups = k === 0
         ? [{ outer: Core.roundedRectLoop(p.W, p.H, p.cornerR), holes: [] }]
         : Core.fieldToGroups(r.fields[k], r.w, r.h, p.W, p.H, p.tol);
       const mesh = Core.extrude(groups, z0, z1);
       const col = dispHex(S.order[k]);
-      parts.push({ name: `L${k + 1} F${S.fil[k]} ${col}`, mesh, extruder: S.fil[k], col });
+      parts.push({ name: `L${k + 1 - p.lo} F${S.fil[k]} ${col}`, mesh, extruder: S.fil[k], col });
     }
     return parts;
   }
@@ -1652,6 +1730,21 @@ if (typeof module !== "undefined") module.exports = Core;
   // ---------- control wiring ----------
   $("btnAutoPalette").onclick = () => scheduleProcess("auto", 0);
   $("btnMatchFil").onclick = matchFilaments;
+  $("btnSuggest").onclick = () => {
+    if (!S.labels) return;
+    applyOrder(Core.suggestOrder(S.labels, S.innerW, S.innerH, S.palette.length));
+    renderLayers(); scheduleProcess("order", 0);
+    status("Order suggested: background at the bottom, outline colour right above it.");
+  };
+  const geomChanged = () => { renderLayers(); scheduleProcess("thick", 100); };
+  $("firstH").addEventListener("change", geomChanged);
+  for (const id of ["chkUndercut", "ucDepth", "ucMin"]) $(id).addEventListener("change", () => scheduleProcess("thick", 50));
+  function backgroundChanged() {
+    const cut = $("background").value === "none";
+    for (const id of ["cornerR", "borderW", "borderLevel"]) { $(id).disabled = cut; $(id).closest(".row").style.opacity = cut ? 0.45 : 1; }
+    drawCrop(); renderLayers(); scheduleProcess("plate", 0);
+  }
+  $("background").addEventListener("change", backgroundChanged);
   $("btnFilAdd").onclick = () => { FIL.push({ name: "New filament", hex: "#808080", fil: 0 }); saveFil(); renderFilList(); };
   $("btnFilReset").onclick = () => { FIL = FIL_DEFAULT.map(f => ({ ...f })); saveFil(); renderFilList(); };
   renderFilList();
@@ -1660,16 +1753,17 @@ if (typeof module !== "undefined") module.exports = Core;
 
   // nozzle -> available layer heights (Bambu Studio process presets) and printable-detail limits
   const NOZZLES = {
-    "0.2": { heights: [0.06, 0.08, 0.10, 0.12, 0.14], def: 0.10 },
-    "0.4": { heights: [0.08, 0.12, 0.16, 0.20, 0.24, 0.28], def: 0.20 },
-    "0.6": { heights: [0.18, 0.24, 0.30, 0.36, 0.42], def: 0.30 },
-    "0.8": { heights: [0.24, 0.32, 0.40, 0.48, 0.56], def: 0.40 },
+    "0.2": { heights: [0.06, 0.08, 0.10, 0.12, 0.14], def: 0.10, first: 0.10 },
+    "0.4": { heights: [0.08, 0.12, 0.16, 0.20, 0.24, 0.28], def: 0.20, first: 0.20 },
+    "0.6": { heights: [0.18, 0.24, 0.30, 0.36, 0.42], def: 0.30, first: 0.30 },
+    "0.8": { heights: [0.24, 0.32, 0.40, 0.48, 0.56], def: 0.40, first: 0.40 },
   };
   function renderLayerHeights() {
     const nz = $("nozzle").value, N = NOZZLES[nz], sel = $("layerH");
     sel.innerHTML = "";
     for (const h of N.heights) sel.appendChild(Object.assign(document.createElement("option"), { value: h.toFixed(2), textContent: h.toFixed(2) }));
     sel.value = N.def.toFixed(2);
+    $("firstH").value = N.first.toFixed(2);
   }
   renderLayerHeights();
   $("nozzle").onchange = () => {

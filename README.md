@@ -1,6 +1,6 @@
 # Solid Color 3D Print
 
-Current version: **v001.5** — `solid-color-3dprint-v001_5.html`
+Current version: **v001.6** — `solid-color-3dprint-v001_6.html`
 
 **Use it online:** <https://droogia.github.io/solid-color-3dprint/> (`index.html` opens the
 current version), or download the HTML file and open it locally.
@@ -30,11 +30,13 @@ so very little filament is wasted on purging.
 2. Frame the image: mouse wheel = zoom, drag = move. *Fit* / *Fill* / ⟲ ⟳ / *Negative*
    (inverts the image colours) are also there.
    The green rectangle is the printable picture area (plate minus frame).
-3. Pick the **number of colours**. They are detected automatically; fix any of them with 🎯
+3. Pick the **number of colours** (2–5, background included). They are detected automatically; fix any of them with 🎯
    (click the image to pick a colour from it) or *Edit the image colour…* in the colour square's menu. Each layer's **threshold**
    slider refines the conversion: right gives that colour more pixels, left fewer
    (▼ ▲ = ∓1, Shift+click = ∓10, double-click the slider = 0).
-4. Order the layers with ▲ ▼, or drag a colour square onto another layer (top of the list = top layer;
+4. The order is suggested automatically (*Suggest order* redoes it): the background colour at the
+   bottom, the **outline colour right above it** (its underlayer then merges with the outlines
+   around the other colours, so their walls show no stripes), the others by area. Change it with ▲ ▼, or drag a colour square onto another layer (top of the list = top layer;
    a click on the square opens the filament menu), set each **thickness**
    (snapped to the layer height) and the **filament number** it prints with.
 5. Choose the **filament** of each layer: click its colour square and pick one of *My filaments*,
@@ -74,7 +76,10 @@ through, while black hides anything underneath even at 2–3 layers.
 | Frame width | border around the picture, in the base colour |
 | Frame raised to | make the border as tall as a chosen layer (a raised frame) |
 | Nozzle | 0.2 / 0.4 / 0.6 / 0.8 mm: sets the available layer heights and the min feature / gap widths |
-| Layer height | thicknesses are rounded to multiples of this; use the same layer height in Bambu Studio |
+| Layer height | use the same layer height in Bambu Studio |
+| First layer | Studio's *Initial layer height*. The base is rounded to first layer + whole layers and every other layer to whole layers, so each colour change falls on a real layer boundary |
+| Background | *plate*: the bottom colour is a full plate (with corner radius and frame). *cut-out*: the bottom colour of the list is the image background and is **not printed**; the print is the shape of the other colours, and the first printed colour becomes the base. 2 colours + cut-out = a one-colour shape |
+| Undercut hidden layers | optional: pulls back the hidden part of each lower layer from the walls by *Undercut* mm, so the colour above overhangs slightly and hides the coloured stripes of the layers below it (mostly seen from above; the deeper the stack, the less it hides). Lines narrower than 2 × undercut + *Min support width* keep their full support |
 | Resolution | internal raster in px/mm (8 is plenty for a 0.4 mm nozzle) |
 | Despeckle passes | 3×3 majority filter against JPEG noise and lone pixels |
 | Min feature width | thinner details are removed (unprintable with a 0.4 nozzle) |
@@ -99,6 +104,8 @@ through, while black hides anything underneath even at 2–3 layers.
 * The earcut triangulation is a port of [mapbox/earcut](https://github.com/mapbox/earcut) (ISC licence).
 
 ## Version history
+
+* **v001.6** (2026-12-01): first layer height (colour changes on real layer boundaries); suggested order (outline colour right above the base), also applied on detection; background *cut-out* (not printed) for shapes without a plate, including one-colour prints; up to 5 colours; optional undercut of hidden layers.
 
 * **v001.5** (2026-11-30): plate up to 340 × 320 / 320 × 340 (turned 90° on the bed when taller than 320); colour squares can be dragged to reorder the layers; *My filaments* palette with a filament menu per layer and *Match my filaments*.
 
