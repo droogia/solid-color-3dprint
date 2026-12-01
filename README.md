@@ -1,6 +1,6 @@
 # Solid Color 3D Print
 
-Current version: **v002.0** — `solid-color-3dprint-v002_0.html`
+Current version: **v002.0** — `solid-color-3dprint.html` (the version is shown in the app header and in the history below; the file name no longer changes)
 
 **Use it online:** <https://droogia.github.io/solid-color-3dprint/> (`index.html` opens the
 current version), or download the HTML file and open it locally.
